@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <title>Ödev Takip</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17213a;
+      --muted: #788198;
+      --line: #e9ebf2;
+      --paper: #fff;
+      --canvas: #f6f7fb;
+      --purple: #6b5ce7;
+      --purple-dark: #5746d2;
+      --purple-soft: #f0eeff;
+      --green: #2f9d79;
+      --orange: #e99a46;
+      --shadow: 0 16px 42px rgba(34, 39, 73, .07);
+      --shadow-soft: 0 7px 22px rgba(34, 39, 73, .045);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse at 50% 25%, rgba(107,92,231,.07), transparent 43%),
+        var(--canvas);
+      color: var(--ink);
+      font: 15px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .65; }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 3;
+      height: 74px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 max(28px, calc((100vw - 1280px) / 2));
+      background: rgba(255,255,255,.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 750; letter-spacing: -.35px; }
+    .brand-mark {
+      width: 38px; height: 38px; display: grid; place-items: center;
+      color: white; border-radius: 12px; background: linear-gradient(145deg, #8274f5, #5b4bd7);
+      box-shadow: 0 7px 16px rgba(94,77,215,.24);
+    }
+    .brand-mark svg { width: 21px; height: 21px; }
+    .brand-name { font-size: 17px; }
+    .home-link {
+      min-height: 36px; padding: 0 12px; border: 1px solid var(--line);
+      border-radius: 9px; color: #59627a; background: #fff; font-size: 12px; font-weight: 650;
+    }
+    .home-link:hover { color: var(--purple); border-color: #d7d2ff; background: #f8f7ff; }
+    #welcome-screen[hidden], #app-screen[hidden], #home-link[hidden], #sign-out[hidden],
+    #homework-form[hidden], #login-form[hidden], #service-notice[hidden], #login-error[hidden] { display: none; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    .landing-screen {
+      max-width: none; min-height: calc(100vh - 74px); display: grid; place-items: center;
+      padding: 32px 20px;
+    }
+    .landing-content {
+      width: min(100%, 650px); padding: clamp(34px, 6vw, 62px) clamp(22px, 6vw, 58px);
+      border: 1px solid rgba(255,255,255,.9); border-radius: 28px;
+      background: rgba(255,255,255,.86); box-shadow: var(--shadow);
+      text-align: center; backdrop-filter: blur(12px);
+    }
+    .landing-icon {
+      width: 58px; height: 58px; display: grid; place-items: center; margin: 0 auto 22px;
+      border: 1px solid rgba(255,255,255,.25); border-radius: 18px; color: #fff;
+      background: linear-gradient(145deg, #8274f5, #5b4bd7);
+      box-shadow: 0 10px 22px rgba(94,77,215,.25);
+    }
+    .landing-icon svg { width: 27px; height: 27px; }
+    .landing-content h1 { font-size: clamp(30px, 5vw, 40px); letter-spacing: -1.5px; }
+    .landing-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 32px; }
+    .landing-btn {
+      min-height: 70px; display: flex; align-items: center; gap: 12px;
+      padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink);
+      background: #fff; box-shadow: var(--shadow-soft); font-weight: 700; text-align: left;
+      transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease;
+    }
+    .landing-btn:hover { transform: translateY(-2px); border-color: #c9c3ff; box-shadow: 0 13px 28px rgba(37,43,76,.09); }
+    .landing-action-icon { width: 42px; height: 42px; display: grid; flex: 0 0 42px; place-items: center; border-radius: 12px; color: var(--purple); background: var(--purple-soft); }
+    .landing-action-icon svg { width: 20px; height: 20px; }
+    .landing-btn.primary { color: #fff; border-color: transparent; background: linear-gradient(145deg, #7465ec, #5b4bd7); box-shadow: 0 8px 18px rgba(94,77,215,.2); }
+    .landing-btn.primary:hover { border-color: transparent; background: linear-gradient(145deg, #6555df, #4f3fc5); }
+    .landing-btn.primary .landing-action-icon { color: #fff; background: rgba(255,255,255,.15); }
+    .landing-arrow { width: 16px; height: 16px; margin-left: auto; color: #9aa1b1; }
+    .landing-btn.primary .landing-arrow { color: rgba(255,255,255,.8); }
+    main { max-width: 1280px; margin: 0 auto; padding: 40px 28px 56px; }
+    .welcome { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 28px; }
+    h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); line-height: 1.2; letter-spacing: -1.2px; }
+    .primary-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+      min-height: 44px; padding: 0 17px; border: 0; border-radius: 11px;
+      color: #fff; background: var(--purple); font-weight: 650;
+      box-shadow: 0 7px 15px rgba(107,92,231,.2); transition: background .15s, transform .15s;
+    }
+    .primary-btn:hover { background: var(--purple-dark); transform: translateY(-1px); }
+    .primary-btn svg { width: 17px; height: 17px; }
+
+    .class-bar {
+      display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+      padding: 15px 18px; margin-bottom: 20px; background: var(--paper);
+      border: 1px solid var(--line); border-radius: 15px; box-shadow: var(--shadow-soft);
+    }
+    .class-label { color: var(--muted); font-size: 13px; font-weight: 600; }
+    .class-fields { display: flex; gap: 9px; }
+    select, input, textarea {
+      color: var(--ink); background: #fff; border: 1px solid #dfe2eb; border-radius: 9px;
+      outline: none; transition: border-color .15s, box-shadow .15s;
+    }
+    select:focus, input:focus, textarea:focus { border-color: #9c92f2; box-shadow: 0 0 0 3px rgba(107,92,231,.11); }
+    .class-fields select { min-width: 112px; height: 38px; padding: 0 33px 0 11px; font-weight: 650; }
+    .class-summary { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .class-summary strong { color: var(--ink); }
+    .service-notice {
+      padding: 11px 14px; margin-bottom: 16px; border: 1px solid #f0d7a8; border-radius: 11px;
+      color: #805a1f; background: #fff8e9; font-size: 13px;
+    }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 335px; gap: 20px; align-items: start; }
+    .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow-soft); }
+    .calendar-panel { padding: 21px 22px 18px; }
+    .calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 22px; }
+    .month-title { margin: 0; font-size: 20px; letter-spacing: -.5px; }
+    .month-controls { display: flex; align-items: center; gap: 8px; }
+    .today-btn, .icon-btn {
+      height: 35px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: #59627a;
+    }
+    .today-btn { padding: 0 11px; font-size: 12px; font-weight: 650; }
+    .icon-btn { width: 35px; display: grid; place-items: center; }
+    .today-btn:hover, .icon-btn:hover { background: #f8f7ff; border-color: #d7d2ff; color: var(--purple); }
+    .icon-btn svg { width: 16px; height: 16px; }
+    .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .weekday { padding: 0 0 11px; color: #9299aa; font-size: 11px; font-weight: 700; text-align: center; text-transform: uppercase; }
+    .day {
+      position: relative; min-height: 91px; padding: 8px 8px 7px;
+      border: 0; border-right: 1px solid #f0f1f5; border-bottom: 1px solid #f0f1f5;
+      text-align: left; background: transparent; color: var(--ink);
+    }
+    .day:nth-child(7n) { border-right: 0; }
+    .day:hover { background: #faf9ff; }
+    .day.outside { color: #b6bbc8; background: #fcfcfd; }
+    .day.selected { background: #f6f4ff; box-shadow: inset 0 0 0 1px #d9d4ff; }
+    .day-number { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 12px; font-weight: 600; }
+    .day.today .day-number { color: white; background: var(--purple); }
+    .day.selected:not(.today) .day-number { color: var(--purple); background: #e8e5ff; }
+    .day-items { display: grid; gap: 4px; margin-top: 5px; }
+    .day-item {
+      display: block; overflow: hidden; padding: 3px 5px; border-radius: 4px;
+      color: #5649c7; background: #eeecff; font-size: 10px; font-weight: 650;
+      text-overflow: ellipsis; white-space: nowrap;
+    }
+    .more-items { color: var(--muted); font-size: 10px; }
+    .agenda { padding: 20px 19px; }
+    .agenda-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 17px; }
+    .agenda-head h2 { margin: 0; font-size: 17px; letter-spacing: -.3px; }
+    .agenda-date { margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .count-badge { min-width: 27px; height: 27px; display: grid; place-items: center; padding: 0 7px; border-radius: 8px; color: var(--purple); background: var(--purple-soft); font-size: 12px; font-weight: 750; }
+    .task-list { display: grid; gap: 11px; }
+    .task-card { padding: 13px 13px 12px; border: 1px solid var(--line); border-radius: 12px; transition: border-color .15s, box-shadow .15s; }
+    .task-card:hover { border-color: #d7d2ff; box-shadow: 0 5px 15px rgba(51,48,99,.045); }
+    .task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .subject { margin: 0; font-size: 13px; font-weight: 750; }
+    .task-class { color: var(--muted); font-size: 10px; }
+    .task-description { margin: 10px 0 11px; color: #626b80; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .task-due { display: flex; align-items: center; gap: 6px; color: #757d91; font-size: 11px; }
+    .task-due svg { width: 13px; height: 13px; color: var(--purple); }
+    .delete-btn {
+      display: grid; place-items: center; flex: 0 0 27px; width: 27px; height: 27px;
+      border: 0; border-radius: 7px; color: #a4a9b6; background: transparent;
+      transition: color .15s, background .15s;
+    }
+    .delete-btn:hover { color: #c14956; background: #fff0f1; }
+    .delete-btn svg { width: 15px; height: 15px; }
+    .empty-state { padding: 28px 10px; color: var(--muted); text-align: center; }
+    .empty-icon { width: 40px; height: 40px; display: grid; place-items: center; margin: 0 auto 10px; border-radius: 13px; color: var(--purple); background: var(--purple-soft); }
+    .empty-icon svg { width: 20px; height: 20px; }
+    .empty-state strong { display: block; margin-bottom: 4px; color: var(--ink); font-size: 13px; }
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 5; display: none; place-items: center;
+      padding: 20px; background: rgba(25, 30, 52, .38); backdrop-filter: blur(3px);
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal { width: min(100%, 510px); max-height: calc(100vh - 40px); overflow: auto; padding: 23px; border-radius: 17px; background: #fff; box-shadow: 0 24px 80px rgba(22,27,51,.2); }
+    .modal-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 19px; }
+    .modal-head h2 { margin: 0; font-size: 21px; letter-spacing: -.5px; }
+    .close-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; color: #777f91; background: #f5f6f9; }
+    .close-btn svg { width: 17px; height: 17px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+    .field { display: grid; gap: 6px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { color: #596177; font-size: 12px; font-weight: 650; }
+    .field input, .field select, .field textarea { width: 100%; min-height: 41px; padding: 9px 11px; font-size: 13px; }
+    .field textarea { min-height: 94px; resize: vertical; }
+    .date-range { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .form-error { display: none; margin: 13px 0 0; color: #b53c49; font-size: 12px; }
+    .form-error.visible { display: block; }
+    .login-error { margin: 13px 0 0; color: #b53c49; font-size: 12px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 19px; }
+    .secondary-btn { min-height: 41px; padding: 0 14px; border: 1px solid var(--line); border-radius: 9px; color: #626b80; background: #fff; font-weight: 600; }
+    .modal-actions .primary-btn { min-height: 41px; }
+    .toast { position: fixed; right: 24px; bottom: 22px; z-index: 7; padding: 12px 16px; border-radius: 10px; color: #fff; background: #26304a; box-shadow: var(--shadow); font-size: 13px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 3px solid rgba(107,92,231,.35); outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      .agenda { min-height: 200px; }
+      .task-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .day { min-height: 82px; }
+    }
+    @media (max-width: 600px) {
+      .topbar { height: 64px; padding: 0 17px; }
+      main { padding: 28px 15px 40px; }
+      .landing-screen { min-height: calc(100vh - 64px); padding: 22px 15px; }
+      .landing-actions { grid-template-columns: 1fr; gap: 10px; margin-top: 25px; }
+      .landing-content { border-radius: 23px; }
+      .welcome { align-items: flex-start; flex-direction: column; gap: 17px; margin-bottom: 20px; }
+      .welcome .primary-btn { width: 100%; }
+      .class-bar { gap: 9px; padding: 13px; }
+      .class-label { width: 100%; }
+      .class-fields { width: 100%; }
+      .class-fields select { flex: 1; min-width: 0; }
+      .class-summary { margin-left: 0; }
+      .calendar-panel { padding: 16px 10px 13px; }
+      .calendar-head { margin: 0 5px 15px; }
+      .month-title { font-size: 17px; }
+      .day { min-height: 66px; padding: 5px 3px; }
+      .day-number { width: 24px; height: 24px; font-size: 11px; }
+      .day-item { padding: 2px 3px; font-size: 8px; }
+      .more-items { font-size: 8px; }
+      .weekday { font-size: 9px; }
+      .task-list { grid-template-columns: 1fr; }
+      .agenda { padding: 17px 14px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .field.full { grid-column: auto; }
+      .toast { right: 15px; bottom: 15px; left: 15px; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.75V2.5m8 1.25V2.5M8.5 9h7m-7 4h7m-7 4h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </div>
+      <div class="brand-name">Ödev Takip</div>
+    </div>
+    <div class="topbar-actions">
+      <button class="home-link" id="sign-out" type="button" hidden>Çıkış yap</button>
+      <button class="home-link" id="home-link" type="button" hidden>Başlangıç</button>
+    </div>
+  </header>
+
+  <main id="welcome-screen" class="landing-screen">
+    <section class="landing-content">
+      <div class="landing-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.75V2.5m8 1.25V2.5M8.5 9h7m-7 4h7m-7 4h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </div>
+      <h1>Ödev Takip</h1>
+      <div class="landing-actions">
+        <button class="landing-btn" id="view-homework" type="button">
+          <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.75 6.75h14.5M7.75 3.75v6m8.5-6v6M6 4.75h12A1.25 1.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A1.25 1.25 0 0 1 6 4.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span>Ödevleri gör</span>
+          <svg class="landing-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="landing-btn primary" id="enter-homework" type="button">
+          <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+          <span>Ödev gir</span>
+          <svg class="landing-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <main id="app-screen" hidden>
+    <section class="welcome">
+      <h1>Ödev Takvimi</h1>
+      <button class="primary-btn" id="open-modal" type="button">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Ödev ekle
+      </button>
+    </section>
+
+    <div id="service-notice" class="service-notice" role="status" hidden></div>
+    <section class="class-bar" aria-label="Sınıf seçimi">
+      <span class="class-label">Sınıf</span>
+      <div class="class-fields">
+        <select id="filter-grade" aria-label="Sınıf düzeyi"></select>
+        <select id="filter-section" aria-label="Sınıf şubesi"></select>
+      </div>
+      <span class="class-summary" id="class-summary"></span>
+    </section>
+
+    <div class="layout">
+      <section class="panel calendar-panel" aria-label="Ödev takvimi">
+        <div class="calendar-head">
+          <h2 class="month-title" id="month-title"></h2>
+          <div class="month-controls">
+            <button type="button" class="today-btn" id="today-btn">Bugün</button>
+            <button type="button" class="icon-btn" id="prev-month" aria-label="Önceki ay">
+              <svg viewBox="0 0 24 24" fill="none"><path d="m15 18-6-6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="next-month" aria-label="Sonraki ay">
+              <svg viewBox="0 0 24 24" fill="none"><path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="calendar-grid" id="calendar-grid" role="grid" aria-label="Aylık takvim"></div>
+      </section>
+
+      <aside class="panel agenda">
+        <div class="agenda-head">
+          <div><h2 id="agenda-title">Seçili gün</h2><div class="agenda-date" id="agenda-date"></div></div>
+          <span class="count-badge" id="task-count">0</span>
+        </div>
+        <div class="task-list" id="task-list"></div>
+      </aside>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" id="modal-backdrop" aria-hidden="true">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <div><h2 id="modal-title">Yeni ödev ekle</h2></div>
+        <button class="close-btn" id="close-modal" type="button" aria-label="Kapat">
+          <svg viewBox="0 0 24 24" fill="none"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <form id="homework-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="homework-grade">Sınıf düzeyi</label>
+            <select id="homework-grade" required></select>
+          </div>
+          <div class="field">
+            <label for="homework-section">Sınıf şubesi</label>
+            <select id="homework-section" required></select>
+          </div>
+          <div class="field full">
+            <label for="homework-subject">Ders</label>
+            <input id="homework-subject" type="text" maxlength="50" placeholder="Örn. Matematik" required>
+          </div>
+          <div class="field full">
+            <label>Ödev teslim zamanı</label>
+            <div class="date-range">
+              <input id="homework-start" type="date" aria-label="Başlangıç günü" required>
+              <input id="homework-end" type="date" aria-label="Son teslim günü" required>
+            </div>
+          </div>
+          <div class="field full">
+            <label for="homework-description">Ödev açıklaması</label>
+            <textarea id="homework-description" maxlength="500" placeholder="Ödevin konusunu, sayfa numarasını veya gerekli notları yaz..." required></textarea>
+          </div>
+        </div>
+        <p class="form-error" id="form-error" role="alert"></p>
+        <div class="modal-actions">
+          <button class="secondary-btn" id="cancel-modal" type="button">Vazgeç</button>
+          <button class="primary-btn" type="submit">Ödevi kaydet</button>
+        </div>
+      </form>
+      <form id="login-form" hidden>
+        <div class="form-grid">
+          <div class="field full">
+            <label for="login-email">E-posta</label>
+            <input id="login-email" type="email" autocomplete="username" required>
+          </div>
+          <div class="field full">
+            <label for="login-password">Şifre</label>
+            <input id="login-password" type="password" autocomplete="current-password" required>
+          </div>
+        </div>
+        <p class="login-error" id="login-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button class="secondary-btn" id="cancel-login" type="button">Vazgeç</button>
+          <button class="primary-btn" type="submit">Giriş yap</button>
+        </div>
+      </form>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+    import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+    import { addDoc, collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, orderBy, query, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+    (function () {
+      "use strict";
+      const grades = Array.from({ length: 8 }, function (_, index) { return String(index + 5); });
+      const sections = "ABCDEF".split("");
+      const firebaseConfig = {
+        apiKey: "AIzaSyAqrW_WnSZ4XPTjBowFhZCAxzPJRkFtZm8",
+        authDomain: "okul-odev-takip.firebaseapp.com",
+        projectId: "okul-odev-takip",
+        storageBucket: "okul-odev-takip.firebasestorage.app",
+        messagingSenderId: "768033872150",
+        appId: "1:768033872150:web:d39d23b38a9dcd87959837",
+        measurementId: "G-8ZKXH4SSTJ"
+      };
+      const firebaseApp = initializeApp(firebaseConfig);
+      initializeAppCheck(firebaseApp, {
+        provider: new ReCaptchaEnterpriseProvider("6Lc18k4uAAAAADNliuN3Cmm5e4RwAO_1Ve9jyB7C"),
+        isTokenAutoRefreshEnabled: true
+      });
+      const auth = getAuth(firebaseApp);
+      const db = getFirestore(firebaseApp);
+      const monthNames = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+      const weekdays = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      let shownMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+      let selectedDate = new Date(today);
+      let selectedGrade = "9";
+      let selectedSection = "A";
+      let homework = [];
+      let currentUser = null;
+      let isEditor = false;
+      let authReady = false;
+      let toastTimer;
+
+      const $ = function (id) { return document.getElementById(id); };
+      const filterGrade = $("filter-grade");
+      const filterSection = $("filter-section");
+      const homeworkGrade = $("homework-grade");
+      const homeworkSection = $("homework-section");
+      const form = $("homework-form");
+      const backdrop = $("modal-backdrop");
+      const welcomeScreen = $("welcome-screen");
+      const appScreen = $("app-screen");
+      const homeLink = $("home-link");
+      const signOutButton = $("sign-out");
+      const loginForm = $("login-form");
+      const homeworkForm = $("homework-form");
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, function (char) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
+        });
+      }
+
+      function isValidDate(value) {
+        if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const parsed = new Date(value + "T00:00:00");
+        return !Number.isNaN(parsed.getTime()) && dateKey(parsed) === value;
+      }
+
+      function dateKey(date) {
+        return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+      }
+
+      function parseDate(value) {
+        const parts = value.split("-").map(Number);
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+      }
+
+      function formatDate(date, options) {
+        return new Intl.DateTimeFormat("tr-TR", options).format(date);
+      }
+
+      function addSelectOptions(select, includeAll) {
+        if (includeAll) select.add(new Option("Tüm sınıflar", ""));
+        grades.forEach(function (grade) { select.add(new Option(grade + ". sınıf", grade)); });
+      }
+
+      function populateSections(select, includeAll) {
+        const previous = select.value;
+        select.replaceChildren();
+        if (includeAll) select.add(new Option("Tüm şubeler", ""));
+        sections.forEach(function (section) { select.add(new Option(section + " Şubesi", section)); });
+        if (Array.from(select.options).some(function (option) { return option.value === previous; })) select.value = previous;
+      }
+
+      function setInitialControls() {
+        addSelectOptions(filterGrade, false);
+        addSelectOptions(homeworkGrade, false);
+        filterGrade.value = selectedGrade;
+        homeworkGrade.value = selectedGrade;
+        populateSections(filterSection, false);
+        populateSections(homeworkSection, false);
+        filterSection.value = selectedSection;
+        homeworkSection.value = selectedSection;
+        $("homework-start").value = dateKey(selectedDate);
+        $("homework-end").value = dateKey(selectedDate);
+      }
+
+      function classHomework() {
+        return homework.filter(function (item) {
+          return item.grade === selectedGrade && item.section.toLocaleUpperCase("tr-TR") === selectedSection.toLocaleUpperCase("tr-TR");
+        });
+      }
+
+      function tasksOn(date) {
+        const key = dateKey(date);
+        return classHomework().filter(function (item) { return item.start <= key && item.end >= key; });
+      }
+
+      function renderCalendar() {
+        $("month-title").textContent = monthNames[shownMonth.getMonth()] + " " + shownMonth.getFullYear();
+        const grid = $("calendar-grid");
+        let html = weekdays.map(function (day) { return '<div class="weekday" role="columnheader">' + day + "</div>"; }).join("");
+        const first = new Date(shownMonth.getFullYear(), shownMonth.getMonth(), 1);
+        const mondayOffset = (first.getDay() + 6) % 7;
+        const start = new Date(first);
+        start.setDate(first.getDate() - mondayOffset);
+        for (let index = 0; index < 42; index += 1) {
+          const date = new Date(start);
+          date.setDate(start.getDate() + index);
+          const key = dateKey(date);
+          const tasks = tasksOn(date);
+          const classes = ["day"];
+          if (date.getMonth() !== shownMonth.getMonth()) classes.push("outside");
+          if (key === dateKey(today)) classes.push("today");
+          if (key === dateKey(selectedDate)) classes.push("selected");
+          const labels = tasks.slice(0, 2).map(function (item) {
+            return '<span class="day-item" title="' + escapeHtml(item.subject) + '">' + escapeHtml(item.subject) + "</span>";
+          }).join("");
+          const more = tasks.length > 2 ? '<span class="more-items">+' + (tasks.length - 2) + " ödev</span>" : "";
+          html += '<button type="button" class="' + classes.join(" ") + '" role="gridcell" data-date="' + key + '" aria-label="' + formatDate(date, { dateStyle: "full" }) + (tasks.length ? ", " + tasks.length + " ödev" : "") + '">' +
+            '<span class="day-number">' + date.getDate() + "</span><span class=\"day-items\">" + labels + more + "</span></button>";
+        }
+        grid.innerHTML = html;
+        grid.querySelectorAll(".day").forEach(function (button) {
+          button.addEventListener("click", function () {
+            selectedDate = parseDate(button.dataset.date);
+            if (selectedDate.getMonth() !== shownMonth.getMonth() || selectedDate.getFullYear() !== shownMonth.getFullYear()) {
+              shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
+            }
+            render();
+          });
+        });
+      }
+
+      function renderAgenda() {
+        const list = tasksOn(selectedDate);
+        $("agenda-title").textContent = formatDate(selectedDate, { weekday: "long" });
+        $("agenda-date").textContent = formatDate(selectedDate, { day: "numeric", month: "long", year: "numeric" });
+        $("task-count").textContent = String(list.length);
+        const taskList = $("task-list");
+        if (!list.length) {
+          taskList.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10h7m-7 4h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div><strong>Bu gün için ödev yok</strong></div>';
+          return;
+        }
+        taskList.innerHTML = list.map(function (item) {
+          const range = item.start === item.end
+            ? formatDate(parseDate(item.start), { day: "numeric", month: "short" })
+            : formatDate(parseDate(item.start), { day: "numeric", month: "short" }) + " – " + formatDate(parseDate(item.end), { day: "numeric", month: "short" });
+          const deleteButton = isEditor
+            ? '<button type="button" class="delete-btn" data-delete="' + escapeHtml(item.id) + '" aria-label="' + escapeHtml(item.subject) + ' ödevini sil"><svg viewBox="0 0 24 24" fill="none"><path d="M4.75 7h14.5m-9.5 0V4.75h4.5V7m-7.5 0 .7 12.25h8.1L16.25 7M10 10.5v5.5m4-5.5v5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+            : "";
+          return '<article class="task-card"><div class="task-top"><div><h3 class="subject">' + escapeHtml(item.subject) + '</h3><span class="task-class">' + escapeHtml(item.grade) + ". sınıf • " + escapeHtml(item.section) + " şubesi</span></div>" + deleteButton + '</div><p class="task-description">' + escapeHtml(item.description) + '</p><div class="task-due"><svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.75V2.5m8 1.25V2.5M8.5 10h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>Teslim: ' + range + "</div></article>";
+        }).join("");
+        taskList.querySelectorAll("[data-delete]").forEach(function (button) {
+          button.addEventListener("click", function () { deleteTask(button.dataset.delete); });
+        });
+      }
+
+      function render() {
+        renderCalendar();
+        renderAgenda();
+        const count = classHomework().length;
+        $("class-summary").innerHTML = "<strong>" + count + "</strong> ödev bu sınıfta";
+      }
+
+      function showToast(message) {
+        const toast = $("toast");
+        toast.textContent = message;
+        toast.classList.add("show");
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(function () { toast.classList.remove("show"); }, 2600);
+      }
+
+      function setServiceNotice(message) {
+        const notice = $("service-notice");
+        notice.textContent = message;
+        notice.hidden = !message;
+      }
+
+      function showLoginError(message) {
+        const error = $("login-error");
+        error.textContent = message;
+        error.hidden = !message;
+      }
+
+      function openModal() {
+        $("modal-title").textContent = "Yeni ödev ekle";
+        loginForm.hidden = true;
+        homeworkForm.hidden = false;
+        $("form-error").classList.remove("visible");
+        backdrop.classList.add("open");
+        backdrop.setAttribute("aria-hidden", "false");
+        homeworkGrade.value = selectedGrade;
+        homeworkSection.value = selectedSection;
+        $("homework-start").value = dateKey(selectedDate);
+        $("homework-end").value = dateKey(selectedDate);
+        $("homework-subject").focus();
+      }
+
+      function openLoginModal() {
+        $("modal-title").textContent = "Editör girişi";
+        homeworkForm.hidden = true;
+        loginForm.hidden = false;
+        showLoginError("");
+        backdrop.classList.add("open");
+        backdrop.setAttribute("aria-hidden", "false");
+        $("login-email").focus();
+      }
+
+      function requestHomeworkEntry() {
+        if (!authReady) {
+          showToast("Giriş durumu kontrol ediliyor.");
+          return;
+        }
+        if (currentUser && isEditor) openModal();
+        else openLoginModal();
+      }
+
+      function closeModal() {
+        backdrop.classList.remove("open");
+        backdrop.setAttribute("aria-hidden", "true");
+        $("open-modal").focus();
+      }
+
+      function showApp(openEntryForm) {
+        welcomeScreen.hidden = true;
+        appScreen.hidden = false;
+        homeLink.hidden = false;
+        render();
+        if (openEntryForm) requestHomeworkEntry();
+      }
+
+      function showWelcome() {
+        appScreen.hidden = true;
+        welcomeScreen.hidden = false;
+        homeLink.hidden = true;
+        $("view-homework").focus();
+      }
+
+      async function deleteTask(id) {
+        const item = homework.find(function (task) { return task.id === id; });
+        if (!isEditor || !item || !window.confirm('"' + item.subject + '" ödevi silinsin mi?')) return;
+        try {
+          await deleteDoc(doc(db, "homework", id));
+          showToast("Ödev silindi.");
+        } catch (error) {
+          console.error("Ödev Firebase'den silinemedi.", error);
+          showToast("Silinemedi. Editör iznini kontrol et.");
+        }
+      }
+
+      filterGrade.addEventListener("change", function () {
+        selectedGrade = filterGrade.value;
+        populateSections(filterSection, false);
+        selectedSection = filterSection.value;
+        render();
+      });
+      filterSection.addEventListener("change", function () {
+        selectedSection = filterSection.value;
+        render();
+      });
+      $("prev-month").addEventListener("click", function () {
+        shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() - 1, 1);
+        renderCalendar();
+      });
+      $("next-month").addEventListener("click", function () {
+        shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() + 1, 1);
+        renderCalendar();
+      });
+      $("today-btn").addEventListener("click", function () {
+        selectedDate = new Date(today);
+        shownMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+        render();
+      });
+      $("open-modal").addEventListener("click", requestHomeworkEntry);
+      $("view-homework").addEventListener("click", function () { showApp(false); });
+      $("enter-homework").addEventListener("click", function () { showApp(true); });
+      homeLink.addEventListener("click", showWelcome);
+      $("close-modal").addEventListener("click", closeModal);
+      $("cancel-modal").addEventListener("click", closeModal);
+      $("cancel-login").addEventListener("click", closeModal);
+      signOutButton.addEventListener("click", async function () {
+        try {
+          await signOut(auth);
+          showToast("Çıkış yapıldı.");
+        } catch (error) {
+          console.error("Firebase oturumu kapatılamadı.", error);
+          showToast("Çıkış yapılamadı. Tekrar dene.");
+        }
+      });
+      backdrop.addEventListener("click", function (event) {
+        if (event.target === backdrop) closeModal();
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && backdrop.classList.contains("open")) closeModal();
+      });
+      $("homework-start").addEventListener("change", function () {
+        $("homework-end").min = $("homework-start").value;
+        if ($("homework-end").value < $("homework-start").value) $("homework-end").value = $("homework-start").value;
+      });
+      loginForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        showLoginError("");
+        const submitButton = loginForm.querySelector('button[type="submit"]');
+        submitButton.disabled = true;
+        try {
+          const credentials = await signInWithEmailAndPassword(auth, $("login-email").value.trim(), $("login-password").value);
+          const editor = await getDoc(doc(db, "editors", credentials.user.uid));
+          if (!editor.exists()) {
+            await signOut(auth);
+            showLoginError("Bu hesap için ödev girme izni yok.");
+            return;
+          }
+          currentUser = credentials.user;
+          isEditor = true;
+          authReady = true;
+          signOutButton.hidden = false;
+          render();
+          loginForm.reset();
+          closeModal();
+          openModal();
+          showToast("Giriş yapıldı.");
+        } catch (error) {
+          console.error("Firebase editör girişi başarısız.", error);
+          if (["auth/invalid-credential", "auth/user-not-found", "auth/wrong-password"].includes(error.code)) {
+            showLoginError("E-posta veya şifre hatalı.");
+          } else if (error.code === "permission-denied") {
+            showLoginError("Editör izni okunamadı. Firestore kurallarını kontrol et.");
+          } else {
+            showLoginError("Giriş yapılamadı. E-posta/şifre girişinin açık olduğunu kontrol et.");
+          }
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const start = $("homework-start").value;
+        const end = $("homework-end").value;
+        const error = $("form-error");
+        if (!isValidDate(start) || !isValidDate(end) || end < start) {
+          error.textContent = "Son teslim tarihi başlangıç tarihinden önce olamaz.";
+          error.classList.add("visible");
+          return;
+        }
+        const section = homeworkSection.value.toLocaleUpperCase("tr-TR");
+        const subject = $("homework-subject").value.trim();
+        const description = $("homework-description").value.trim();
+        if (!grades.includes(homeworkGrade.value) || !sections.includes(section) || !subject || !description) {
+          error.textContent = "Lütfen tüm alanları doldur.";
+          error.classList.add("visible");
+          return;
+        }
+        if (!currentUser || !isEditor) {
+          error.textContent = "Ödev eklemek için editör hesabıyla giriş yap.";
+          error.classList.add("visible");
+          return;
+        }
+        const newTask = {
+          grade: homeworkGrade.value,
+          section: section,
+          subject: subject,
+          start: start,
+          end: end,
+          description: description,
+          createdBy: currentUser.uid,
+          createdAt: serverTimestamp()
+        };
+        const submitButton = form.querySelector('button[type="submit"]');
+        submitButton.disabled = true;
+        try {
+          await addDoc(collection(db, "homework"), newTask);
+          selectedGrade = newTask.grade;
+          selectedSection = newTask.section;
+          filterGrade.value = selectedGrade;
+          populateSections(filterSection, false);
+          filterSection.value = selectedSection;
+          selectedDate = parseDate(start);
+          shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
+          form.reset();
+          closeModal();
+          render();
+          showToast("Ödev eklendi.");
+        } catch (firebaseError) {
+          console.error("Ödev Firestore'a kaydedilemedi.", firebaseError);
+          error.textContent = "Kaydedilemedi. Editör iznini ve Firestore kurallarını kontrol et.";
+          error.classList.add("visible");
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+
+      setInitialControls();
+      render();
+      setServiceNotice("Ödevler yükleniyor.");
+      onSnapshot(query(collection(db, "homework"), orderBy("start", "asc")), function (snapshot) {
+        homework = snapshot.docs.map(function (document) {
+          return Object.assign({ id: document.id }, document.data());
+        }).filter(function (item) {
+          return grades.includes(item.grade) && sections.includes(item.section) &&
+            typeof item.subject === "string" && typeof item.description === "string" &&
+            isValidDate(item.start) && isValidDate(item.end) && item.end >= item.start;
+        });
+        setServiceNotice("");
+        render();
+      }, function (error) {
+        console.error("Firestore ödevleri okunamadı.", error);
+        setServiceNotice("Ödevler yüklenemedi. Firestore okuma kurallarını kontrol et.");
+      });
+      onAuthStateChanged(auth, async function (user) {
+        currentUser = user;
+        isEditor = false;
+        signOutButton.hidden = !user;
+        if (!user) {
+          authReady = true;
+          render();
+          return;
+        }
+        try {
+          const editor = await getDoc(doc(db, "editors", user.uid));
+          if (!currentUser || currentUser.uid !== user.uid) return;
+          isEditor = editor.exists();
+        } catch (error) {
+          console.error("Firebase editör izni kontrol edilemedi.", error);
+          setServiceNotice("Editör izni kontrol edilemedi. Firestore kurallarını kontrol et.");
+        }
+        authReady = true;
+        render();
+      });
+    }());
+  </script>
+</body>
+</html>

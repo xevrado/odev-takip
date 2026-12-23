@@ -1,0 +1,48 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isEditor() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/editors/$(request.auth.uid));
+    }
+
+    function validHomework(data) {
+      return data.keys().hasAll([
+          'grade', 'section', 'subject', 'description',
+          'start', 'end', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'grade', 'section', 'subject', 'description',
+          'start', 'end', 'createdBy', 'createdAt'
+        ])
+        && data.grade in ['5', '6', '7', '8', '9', '10', '11', '12']
+        && data.section in ['A', 'B', 'C', 'D', 'E', 'F']
+        && data.subject is string
+        && data.subject.size() > 0
+        && data.subject.size() <= 50
+        && data.description is string
+        && data.description.size() > 0
+        && data.description.size() <= 500
+        && data.start is string
+        && data.start.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.end is string
+        && data.end.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.end >= data.start
+        && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    match /homework/{homeworkId} {
+      allow read: if true;
+      allow create: if isEditor() && validHomework(request.resource.data);
+      allow update: if false;
+      allow delete: if isEditor();
+    }
+
+    match /editors/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}
