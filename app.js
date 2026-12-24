@@ -3,12 +3,12 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gst
 import {
   getAuth,
   GoogleAuthProvider,
-  linkWithPopup,
+  linkWithCredential,
   onAuthStateChanged,
+  reload,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
-  unlink
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
   addDoc,
@@ -17,6 +17,7 @@ import {
   doc,
   getDoc,
   getFirestore,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -56,22 +57,26 @@ import {
     storageBucket: "okul-odev-takip.firebasestorage.app",
     messagingSenderId: "768033872150",
     appId: "1:768033872150:web:d39d23b38a9dcd87959837",
-    measurementId: "G-8ZKXH4SSTJ"
   };
 
   const firebaseApp = initializeApp(firebaseConfig);
-  initializeAppCheck(firebaseApp, {
-    provider: new ReCaptchaEnterpriseProvider("6Lc18k4uAAAAADNliuN3Cmm5e4RwAO_1Ve9jyB7C"),
-    isTokenAutoRefreshEnabled: true
-  });
+  let appCheckInitError = null;
+  try {
+    initializeAppCheck(firebaseApp, {
+      provider: new ReCaptchaEnterpriseProvider("6Lc18k4uAAAAADNliuN3Cmm5e4RwAO_1Ve9jyB7C"),
+      isTokenAutoRefreshEnabled: true
+    });
+  } catch (error) {
+    console.error("Firebase App Check başlatılamadı.", error);
+    appCheckInitError = error;
+  }
   const auth = getAuth(firebaseApp);
   const db = getFirestore(firebaseApp);
   const googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: "select_account" });
 
   // Uygulama durumu
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  let today = startOfDay(new Date());
 
   let currentScreen = "welcome"; // welcome | classes | panel
   let panelView = "calendar"; // calendar | list
@@ -87,21 +92,31 @@ import {
 
   let currentUser = null;
   let userRole = null; // null | "editor" | "admin"
+  let editorRoleUnsubscribe = null;
+  let editorRoleToken = 0;
   let authReady = false;
   let manualAuthFlow = false;
   let pendingGoogleLinkEmail = null;
+  let pendingGoogleCredential = null;
 
   let editingHomeworkId = null;
+  let homeworkFormInitial = null;
+  let homeworkRequestToken = 0;
   let pendingAfterLogin = null; // "homework" | "admin" | null
   let lastTriggerEl = null;
 
   let adminTab = "editors"; // editors | invites
   let adminEditors = [];
   let adminInvites = [];
+  let adminEditorsLoaded = false;
+  let adminInvitesLoaded = false;
+  let adminEditorsLoadError = false;
+  let adminInvitesLoadError = false;
   let adminEditorsUnsub = null;
   let adminInvitesUnsub = null;
 
   let toastTimer = null;
+  const serviceNotices = { appCheck: "", auth: "", route: "", homework: "" };
 
   // DOM yardımcıları
   const $ = (id) => document.getElementById(id);
@@ -165,6 +180,10 @@ import {
   const adminEditorsList = $("admin-editors-list");
   const adminInvitesList = $("admin-invites-list");
 
+  if (appCheckInitError) {
+    setServiceNotice("Güvenlik doğrulaması başlatılamadı. Sayfayı yenilemeyi veya okul ağından farklı bir ağ kullanmayı dene.", "appCheck");
+  }
+
   function isEditor() {
     return userRole === "editor" || userRole === "admin";
   }
@@ -199,15 +218,33 @@ import {
     ].join("-");
   }
 
+  function startOfDay(date) {
+    const day = new Date(date);
+    day.setHours(0, 0, 0, 0);
+    return day;
+  }
+
+  function refreshToday() {
+    const nextToday = startOfDay(new Date());
+    if (dateKey(nextToday) === dateKey(today)) return false;
+    today = nextToday;
+    return true;
+  }
+
   function isValidDate(value) {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const year = Number(value.slice(0, 4));
+    if (year < 2000 || year > 2100) return false;
     const parsed = new Date(value + "T00:00:00");
     return !Number.isNaN(parsed.getTime()) && dateKey(parsed) === value;
   }
 
   function parseDate(value) {
     const [y, m, d] = value.split("-").map(Number);
-    return new Date(y, m - 1, d);
+    const parsed = new Date(0);
+    parsed.setHours(0, 0, 0, 0);
+    parsed.setFullYear(y, m - 1, d);
+    return parsed;
   }
 
   function addDays(date, amount) {
@@ -218,8 +255,15 @@ import {
 
   function daysBetweenInclusive(startKey, endKey) {
     if (!isValidDate(startKey) || !isValidDate(endKey) || endKey < startKey) return 0;
-    const startUtc = Date.UTC(...startKey.split("-").map((v, i) => (i === 1 ? Number(v) - 1 : Number(v))));
-    const endUtc = Date.UTC(...endKey.split("-").map((v, i) => (i === 1 ? Number(v) - 1 : Number(v))));
+    const toUtcDay = (key) => {
+      const [year, month, day] = key.split("-").map(Number);
+      const date = new Date(0);
+      date.setUTCHours(0, 0, 0, 0);
+      date.setUTCFullYear(year, month - 1, day);
+      return date.getTime();
+    };
+    const startUtc = toUtcDay(startKey);
+    const endUtc = toUtcDay(endKey);
     return Math.round((endUtc - startUtc) / 86400000) + 1;
   }
 
@@ -280,10 +324,13 @@ import {
     toastTimer = window.setTimeout(() => toast.classList.remove("show"), 2800);
   }
 
-  function setServiceNotice(message) {
+  function setServiceNotice(message, source = "auth") {
+    serviceNotices[source] = message;
     const notice = $("service-notice");
-    notice.textContent = message;
-    notice.hidden = !message;
+    const visibleMessage = serviceNotices.appCheck || serviceNotices.auth ||
+      serviceNotices.route || serviceNotices.homework;
+    notice.textContent = visibleMessage;
+    notice.hidden = !visibleMessage;
   }
 
   function setError(el, message) {
@@ -292,11 +339,12 @@ import {
   }
 
   function updateAuthUI() {
-    const signedIn = Boolean(currentUser);
+    const signedIn = Boolean(currentUser && isEditor());
     signInBtn.hidden = signedIn;
     signOutBtn.hidden = !signedIn;
     openAdminBtn.hidden = !isAdmin();
     userPill.hidden = !signedIn;
+    $("open-modal").hidden = !isEditor();
 
     if (signedIn) {
       userDisplay.textContent = currentUser.displayName || currentUser.email || "Hesap";
@@ -306,9 +354,6 @@ import {
       } else if (isEditor()) {
         userRoleChip.textContent = "Editör";
         userRoleChip.className = "role-chip editor";
-      } else {
-        userRoleChip.textContent = "Üye";
-        userRoleChip.className = "role-chip";
       }
     }
 
@@ -320,8 +365,10 @@ import {
 
   function populateHomeworkSelects() {
     homeworkGrade.replaceChildren();
+    homeworkGrade.add(new Option("Sınıf düzeyi seç", ""));
     grades.forEach((grade) => homeworkGrade.add(new Option(grade + ". sınıf", grade)));
     homeworkSection.replaceChildren();
+    homeworkSection.add(new Option("Şube seç", ""));
     sections.forEach((section) => homeworkSection.add(new Option(section + " Şubesi", section)));
   }
 
@@ -361,6 +408,7 @@ import {
   }
 
   function applyRouteFromHash() {
+    setServiceNotice("", "route");
     const raw = (window.location.hash || "").replace(/^#\/?/, "");
     if (!raw || raw === "baslangic") {
       showWelcomeScreen();
@@ -371,7 +419,18 @@ import {
       return;
     }
     if (raw.startsWith("sinif/")) {
-      const parsed = parseClassCode(decodeURIComponent(raw.slice(6)));
+      let classCode;
+      try {
+        classCode = decodeURIComponent(raw.slice(6));
+      } catch (error) {
+        if (!(error instanceof URIError)) throw error;
+        console.error("Sınıf bağlantısı çözümlenemedi.", error);
+        history.replaceState(null, "", "#siniflar");
+        setServiceNotice("Sınıf bağlantısı geçersiz. Lütfen sınıfını yeniden seç.");
+        showClassesScreen();
+        return;
+      }
+      const parsed = parseClassCode(classCode);
       if (parsed) {
         showClassPanelScreen(parsed.grade, parsed.section);
         return;
@@ -420,7 +479,7 @@ import {
     updateNavButtons();
 
     $("panel-emblem").textContent = `${grade}-${section}`;
-    $("panel-title").textContent = `${grade}-${section} Sınıfı Paneli`;
+    $("panel-title").textContent = "Ödevler";
 
     if (changedClass || !homeworkUnsubscribe) {
       homework = [];
@@ -441,13 +500,14 @@ import {
   function subscribeClassHomework(grade, section) {
     unsubscribeHomework();
     const myToken = homeworkSubToken;
-    setServiceNotice(`${grade}-${section} sınıfı ödevleri yükleniyor...`);
+    setServiceNotice(`${grade}-${section} sınıfı ödevleri yükleniyor...`, "homework");
 
     // Composite index gerektirmeden sadece seçili sınıfın ödevlerini çeker
     const q = query(
       collection(db, "homework"),
       where("grade", "==", grade),
-      where("section", "==", section)
+      where("section", "==", section),
+      limit(500)
     );
 
     homeworkUnsubscribe = onSnapshot(q, (snapshot) => {
@@ -464,12 +524,21 @@ import {
           item.end >= item.start
         )
         .sort(compareHomework);
-      setServiceNotice("");
+      setServiceNotice(snapshot.size === 500
+        ? "Bu sınıfta en fazla 500 ödev gösteriliyor."
+        : "", "homework");
       if (currentScreen === "panel") renderPanel();
     }, (error) => {
       if (myToken !== homeworkSubToken) return;
       console.error("Firestore sınıf ödevleri okunamadı.", error);
-      setServiceNotice("Ödevler yüklenemedi. Firestore okuma kurallarını ve bağlantını kontrol et.");
+      const message = String(error.code || "").startsWith("app-check/")
+        ? "Güvenlik doğrulaması başarısız. Okul ağı veya tarayıcı engeli varsa farklı bir ağ deneyip sayfayı yenile."
+        : error.code === "permission-denied"
+          ? "Ödevler yüklenemedi. Firestore okuma iznini veya sorgu sınırını kontrol et."
+          : error.code === "unavailable"
+            ? "Ödevler yüklenemedi. İnternet bağlantını kontrol edip tekrar dene."
+            : "Ödevler yüklenemedi. Biraz sonra tekrar dene.";
+      setServiceNotice(message, "homework");
     });
   }
 
@@ -488,6 +557,7 @@ import {
   }
 
   function renderCalendar() {
+    refreshToday();
     $("month-title").textContent = `${monthNames[shownMonth.getMonth()]} ${shownMonth.getFullYear()}`;
     const grid = $("calendar-grid");
     const first = new Date(shownMonth.getFullYear(), shownMonth.getMonth(), 1);
@@ -538,11 +608,13 @@ import {
     grid.innerHTML = html;
     grid.querySelectorAll(".day").forEach((btn) => {
       btn.addEventListener("click", () => {
-        selectedDate = parseDate(btn.dataset.date);
+        const selectedKey = btn.dataset.date;
+        selectedDate = parseDate(selectedKey);
         if (selectedDate.getMonth() !== shownMonth.getMonth() || selectedDate.getFullYear() !== shownMonth.getFullYear()) {
           shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
         }
         renderCalendar();
+        grid.querySelector(`[data-date="${selectedKey}"]`)?.focus({ preventScroll: true });
         renderAgenda();
       });
     });
@@ -553,7 +625,7 @@ import {
       ? formatDate(parseDate(item.start), { day: "numeric", month: "long" })
       : `${formatDate(parseDate(item.start), { day: "numeric", month: "short" })} – ${formatDate(parseDate(item.end), { day: "numeric", month: "short" })}`;
     const duration = formatDurationLabel(item.start, item.end);
-    const actions = isEditor() ? `
+    const actions = canManageHomework(item) ? `
       <div class="task-actions">
         <button type="button" class="task-icon-btn" data-edit="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.subject)} ödevini düzenle" title="Düzenle">
           <svg viewBox="0 0 24 24" fill="none"><path d="M14.5 5.5 18.5 9.5M5 19l3.75-.75L19.25 7.75a1.4 1.4 0 0 0 0-2l-1-1a1.4 1.4 0 0 0-2 0L5.75 15.25 5 19Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -595,6 +667,10 @@ import {
     root.querySelectorAll("[data-delete]").forEach((btn) => {
       btn.addEventListener("click", () => deleteHomework(btn.dataset.delete, btn));
     });
+  }
+
+  function canManageHomework(item) {
+    return isAdmin() || Boolean(currentUser && isEditor() && item.createdBy === currentUser.uid);
   }
 
   function renderAgenda() {
@@ -663,6 +739,7 @@ import {
   }
 
   function renderPanel() {
+    refreshToday();
     updatePanelStats();
     const isCalendar = panelView === "calendar";
     $("calendar-view").hidden = !isCalendar;
@@ -700,17 +777,37 @@ import {
     }
   }
 
-  function closeModal() {
+  function isHomeworkFormDirty() {
+    if (homeworkForm.hidden || !homeworkFormInitial) return false;
+    const current = [
+      homeworkGrade.value,
+      homeworkSection.value,
+      homeworkSubject.value,
+      homeworkStart.value,
+      homeworkEnd.value,
+      homeworkDescription.value,
+      singleDayToggle.checked
+    ];
+    return current.some((value, index) => value !== homeworkFormInitial[index]);
+  }
+
+  function closeModal({ force = false } = {}) {
     if (!backdrop.classList.contains("open")) return;
+    if (!force && isHomeworkFormDirty() &&
+        !window.confirm("Kaydedilmemiş değişiklikler silinecek. Yine de kapatılsın mı?")) return;
+    homeworkRequestToken += 1;
     backdrop.classList.remove("open");
     backdrop.setAttribute("aria-hidden", "true");
     pendingAfterLogin = null;
     resetGoogleLinkState();
+    loginForm.reset();
     editingHomeworkId = null;
+    homeworkFormInitial = null;
     unsubscribeAdminListeners();
     if (lastTriggerEl && document.body.contains(lastTriggerEl) && !lastTriggerEl.closest("[hidden]")) {
       lastTriggerEl.focus();
     }
+    return true;
   }
 
   function trapFocus(event) {
@@ -753,6 +850,7 @@ import {
   }
 
   function applyQuickDate(kind) {
+    refreshToday();
     let targetStart = new Date(today);
     let targetEnd = new Date(today);
     let makeSingle = true;
@@ -767,7 +865,7 @@ import {
       targetEnd = targetStart;
     } else if (kind === "monday") {
       const day = today.getDay();
-      const diff = (1 - day + 7) % 7;
+      const diff = (1 - day + 7) % 7 || 7;
       targetStart = addDays(today, diff);
       targetEnd = targetStart;
     } else if (kind === "plus7") {
@@ -785,8 +883,15 @@ import {
 
   /* ==================== ÖDEV EKLEME / DÜZENLEME ==================== */
   function openHomeworkModal(editItem = null) {
+    homeworkRequestToken += 1;
+    homeworkSubmit.disabled = false;
+    if (editItem && !canManageHomework(editItem)) {
+      showToast("Yalnızca kendi eklediğin ödevleri düzenleyebilirsin.");
+      return;
+    }
     editingHomeworkId = editItem ? editItem.id : null;
     setError(formError, "");
+    refreshToday();
 
     if (editItem) {
       showModalContainer("homework", {
@@ -810,8 +915,8 @@ import {
           ? `Varsayılan olarak ${selectedGrade}-${selectedSection} sınıfı seçili`
           : "İstediğin sınıf ve şubeyi aşağıdan seçebilirsin"
       });
-      homeworkGrade.value = selectedGrade;
-      homeworkSection.value = selectedSection;
+      homeworkGrade.value = currentScreen === "panel" ? selectedGrade : "";
+      homeworkSection.value = currentScreen === "panel" ? selectedSection : "";
       homeworkSubject.value = "";
       homeworkDescription.value = "";
       const defaultKey = currentScreen === "panel" ? dateKey(selectedDate) : dateKey(today);
@@ -824,7 +929,20 @@ import {
     }
 
     syncDateControls();
+    saveHomeworkFormBaseline();
     homeworkSubject.focus();
+  }
+
+  function saveHomeworkFormBaseline() {
+    homeworkFormInitial = [
+      homeworkGrade.value,
+      homeworkSection.value,
+      homeworkSubject.value,
+      homeworkStart.value,
+      homeworkEnd.value,
+      homeworkDescription.value,
+      singleDayToggle.checked
+    ];
   }
 
   function requestHomeworkEntry() {
@@ -841,7 +959,10 @@ import {
 
   async function deleteHomework(id, buttonEl) {
     const item = homework.find((h) => h.id === id);
-    if (!isEditor() || !item) return;
+    if (!item || !canManageHomework(item)) {
+      showToast("Yalnızca kendi eklediğin ödevleri silebilirsin.");
+      return;
+    }
     if (!window.confirm(`"${item.subject}" ödevi (${item.grade}-${item.section}) silinsin mi?`)) return;
 
     if (buttonEl) buttonEl.disabled = true;
@@ -850,7 +971,13 @@ import {
       showToast("Ödev silindi.");
     } catch (error) {
       console.error("Ödev silinemedi.", error);
-      showToast("Ödev silinemedi. Yetkini kontrol et.");
+      showToast(error.code === "permission-denied"
+        ? "Bu ödevi silme iznin yok."
+        : error.code === "not-found"
+          ? "Ödev zaten silinmiş."
+          : String(error.code || "").startsWith("app-check/")
+            ? "Güvenlik doğrulaması başarısız. Farklı bir ağ deneyip tekrar dene."
+            : "Ödev silinemedi. Bağlantını kontrol edip tekrar dene.");
       if (buttonEl) buttonEl.disabled = false;
     }
   }
@@ -858,6 +985,7 @@ import {
   /* ==================== KİMLİK DOĞRULAMA & DAVET KABULÜ ==================== */
   function openLoginModal(afterAction = null) {
     pendingAfterLogin = afterAction;
+    loginForm.reset();
     setError(loginError, "");
     setError(loginInfo, "");
     showModalContainer("login", {
@@ -869,8 +997,51 @@ import {
 
   function resetGoogleLinkState() {
     pendingGoogleLinkEmail = null;
+    pendingGoogleCredential = null;
     googleLoginBtn.hidden = false;
     googleLoginLabel.textContent = "Google ile giriş yap";
+    $("cancel-google-link").hidden = true;
+  }
+
+  function unsubscribeEditorRole() {
+    editorRoleToken += 1;
+    if (editorRoleUnsubscribe) {
+      editorRoleUnsubscribe();
+      editorRoleUnsubscribe = null;
+    }
+  }
+
+  function subscribeEditorRole(user) {
+    unsubscribeEditorRole();
+    const token = editorRoleToken;
+    editorRoleUnsubscribe = onSnapshot(doc(db, "editors", user.uid), async (snapshot) => {
+      if (token !== editorRoleToken || !currentUser || currentUser.uid !== user.uid) return;
+      if (!snapshot.exists()) {
+        currentUser = null;
+        userRole = null;
+        authReady = true;
+        loginForm.reset();
+        updateAuthUI();
+        closeModal({ force: true });
+        showToast("Editör yetkin kaldırıldı.");
+        try {
+          await signOut(auth);
+        } catch (error) {
+          console.error("Yetkisi kaldırılan kullanıcı oturumdan çıkarılamadı.", error);
+          setServiceNotice("Yetki kaldırıldı ancak oturum kapatılamadı. Sayfayı yenileyip tekrar dene.");
+        }
+        return;
+      }
+
+      const data = snapshot.data() || {};
+      userRole = data.role === "admin" ? "admin" : "editor";
+      updateAuthUI();
+      if (!isAdmin() && !adminView.hidden) closeModal({ force: true });
+    }, (error) => {
+      if (token !== editorRoleToken) return;
+      console.error("Canlı yetki durumu okunamadı.", error);
+      setServiceNotice("Yetki durumu güncellenemedi. Bağlantını kontrol edip sayfayı yenile.");
+    });
   }
 
   async function resolveEditorRole(user) {
@@ -934,6 +1105,7 @@ import {
         currentUser = null;
         userRole = null;
         authReady = true;
+        loginForm.reset();
         updateAuthUI();
         setError(loginError, `Google ile kullandığın e-posta (${pendingGoogleLinkEmail}) ile giriş yapmalısın.`);
         return;
@@ -942,10 +1114,24 @@ import {
       const result = await resolveEditorRole(credentials.user);
 
       if (!result.role) {
+        if (result.reason === "unverified" && pendingGoogleLinkEmail) {
+          currentUser = credentials.user;
+          userRole = null;
+          authReady = true;
+          loginForm.reset();
+          googleLoginLabel.textContent = "Google hesabını doğrula ve bağla";
+          googleLoginBtn.hidden = false;
+          $("cancel-google-link").hidden = false;
+          updateAuthUI();
+          setError(loginInfo, "E-posta henüz doğrulanmamış. Beklenen Google hesabını bağlamayı dene.");
+          return;
+        }
         await signOut(auth);
+        unsubscribeEditorRole();
         currentUser = null;
         userRole = null;
         authReady = true;
+        loginForm.reset();
         updateAuthUI();
 
         if (result.reason === "unverified") {
@@ -959,6 +1145,7 @@ import {
       currentUser = credentials.user;
       userRole = result.role;
       authReady = true;
+      subscribeEditorRole(currentUser);
       loginForm.reset();
       updateAuthUI();
 
@@ -971,6 +1158,7 @@ import {
       if (pendingGoogleLinkEmail) {
         googleLoginLabel.textContent = "Google hesabını bağla";
         googleLoginBtn.hidden = false;
+        $("cancel-google-link").hidden = false;
         setError(loginInfo, "Mevcut hesabına giriş yaptın. Bağlamak için aynı Google hesabıyla düğmeye tıkla.");
         return;
       }
@@ -986,13 +1174,17 @@ import {
       }
     } catch (error) {
       console.error("Giriş başarısız.", error);
+      loginPassword.value = "";
       if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") {
         setError(loginInfo, "Giriş penceresi kapatıldı.");
       } else if (error.code === "auth/account-exists-with-different-credential") {
         const email = error.customData && error.customData.email;
-        if (typeof email === "string" && normalizeEmail(email)) {
+        const credential = GoogleAuthProvider.credentialFromError(error);
+        if (typeof email === "string" && normalizeEmail(email) && credential) {
           pendingGoogleLinkEmail = normalizeEmail(email);
+          pendingGoogleCredential = credential;
           googleLoginBtn.hidden = true;
+          $("cancel-google-link").hidden = false;
           setError(loginInfo, `${email} zaten e-posta/şifre hesabına bağlı. Önce aynı e-posta ve şifreyle giriş yap.`);
         } else {
           setError(loginError, "Bu Google e-postası başka bir giriş yöntemiyle kayıtlı. Mevcut hesabınla giriş yapman gerekiyor.");
@@ -1019,6 +1211,10 @@ import {
 
   async function handleGoogleAccountLink() {
     if (!currentUser || !pendingGoogleLinkEmail) return;
+    if (!pendingGoogleCredential) {
+      setError(loginError, "Google doğrulama bilgisi süresini doldurmuş. Google ile giriş işlemini yeniden başlat.");
+      return;
+    }
     if (normalizeEmail(currentUser.email) !== pendingGoogleLinkEmail) {
       setError(loginError, "Önce aynı e-posta/şifre hesabıyla giriş yap.");
       return;
@@ -1030,36 +1226,36 @@ import {
     manualAuthFlow = true;
 
     const expectedEmail = pendingGoogleLinkEmail;
+    const accountToLink = currentUser;
     try {
-      const result = await linkWithPopup(currentUser, googleProvider);
-      const googleAccount = result.user.providerData.find((provider) => provider.providerId === "google.com");
-      if (!googleAccount || normalizeEmail(googleAccount.email) !== expectedEmail) {
-        try {
-          const unlinked = await unlink(result.user, "google.com");
-          currentUser = unlinked.user;
-        } catch (error) {
-          console.error("Yanlış Google hesabının bağlantısı kaldırılamadı.", error);
-          setError(loginError, "Seçilen Google hesabı beklenen hesap değil ve bağlantısı kaldırılamadı. Yönetici desteği al.");
-          return;
-        }
-        setError(loginError, `Lütfen ${expectedEmail} adresine ait Google hesabını seç.`);
+      if (!currentUser || currentUser.uid !== accountToLink.uid || pendingGoogleLinkEmail !== expectedEmail) {
+        setError(loginInfo, "Hesap bağlantısı iptal edildi.");
         return;
       }
 
-      currentUser = result.user;
+      const linked = await linkWithCredential(accountToLink, pendingGoogleCredential);
+      currentUser = linked.user;
+      await reload(currentUser);
+      await currentUser.getIdToken(true);
+
       const roleResult = await resolveEditorRole(currentUser);
       if (!roleResult.role) {
         await signOut(auth);
+        unsubscribeEditorRole();
         currentUser = null;
         userRole = null;
         authReady = true;
         updateAuthUI();
-        setError(loginError, "Hesap yetkisi doğrulanamadı. Yöneticiden destek al.");
+        resetGoogleLinkState();
+        setError(loginError, roleResult.reason === "unverified"
+          ? "Google hesabı bağlandı ancak e-posta doğrulanmadı. E-posta doğrulama bağlantısını kontrol et."
+          : "Hesap yetkisi doğrulanamadı. Yöneticiden destek al.");
         return;
       }
 
       userRole = roleResult.role;
       authReady = true;
+      subscribeEditorRole(currentUser);
       updateAuthUI();
       resetGoogleLinkState();
       showToast("Google hesabı mevcut hesabına bağlandı.");
@@ -1075,10 +1271,9 @@ import {
       }
     } catch (error) {
       console.error("Google hesabı bağlanamadı.", error);
-      if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") {
-        setError(loginInfo, "Google penceresi kapatıldı. Bağlamak için tekrar deneyebilirsin.");
-      } else if (error.code === "auth/popup-blocked") {
-        setError(loginError, "Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.");
+      if (error.code === "auth/invalid-credential") {
+        resetGoogleLinkState();
+        setError(loginError, "Google doğrulama bilgisi süresini doldurmuş. Google ile giriş işlemini yeniden başlat.");
       } else if (error.code === "auth/operation-not-allowed") {
         setError(loginError, "Google sağlayıcısı Firebase Console'da etkin değil.");
       } else if (error.code === "auth/credential-already-in-use" || error.code === "auth/provider-already-linked") {
@@ -1110,6 +1305,13 @@ import {
       return;
     }
     setError(adminError, "");
+    adminEditors = [];
+    adminInvites = [];
+    adminEditorsLoaded = false;
+    adminInvitesLoaded = false;
+    adminEditorsLoadError = false;
+    adminInvitesLoadError = false;
+    inviteSubmit.disabled = true;
     showModalContainer("admin", {
       title: "Editör Yönetimi",
       subtitle: "Editör veya yönetici ekle, yetki seviyelerini düzenle.",
@@ -1133,7 +1335,11 @@ import {
 
   function subscribeAdminLists() {
     unsubscribeAdminListeners();
+    adminEditorsList.innerHTML = `<div class="empty-state"><strong>Editörler yükleniyor...</strong></div>`;
+    adminInvitesList.innerHTML = `<div class="empty-state"><strong>Davetler yükleniyor...</strong></div>`;
     adminEditorsUnsub = onSnapshot(collection(db, "editors"), (snapshot) => {
+      adminEditorsLoaded = true;
+      adminEditorsLoadError = false;
       adminEditors = snapshot.docs
         .map((snap) => ({ id: snap.id, ...snap.data() }))
         .sort((a, b) => {
@@ -1142,18 +1348,28 @@ import {
           return String(a.email || a.id).localeCompare(String(b.email || b.id), "tr-TR");
         });
       renderAdminLists();
+      if (!adminEditorsLoadError && !adminInvitesLoadError) setError(adminError, "");
+      inviteSubmit.disabled = !(adminEditorsLoaded && adminInvitesLoaded);
     }, (error) => {
       console.error("Editör listesi okunamadı.", error);
+      adminEditorsLoadError = true;
+      inviteSubmit.disabled = true;
       setError(adminError, "Editör listesi yüklenemedi. Firestore kurallarını kontrol et.");
     });
 
     adminInvitesUnsub = onSnapshot(collection(db, "editorInvites"), (snapshot) => {
+      adminInvitesLoaded = true;
+      adminInvitesLoadError = false;
       adminInvites = snapshot.docs
         .map((snap) => ({ id: snap.id, ...snap.data() }))
         .sort((a, b) => String(a.email || a.id).localeCompare(String(b.email || b.id), "tr-TR"));
       renderAdminLists();
+      if (!adminEditorsLoadError && !adminInvitesLoadError) setError(adminError, "");
+      inviteSubmit.disabled = !(adminEditorsLoaded && adminInvitesLoaded);
     }, (error) => {
       console.error("Davet listesi okunamadı.", error);
+      adminInvitesLoadError = true;
+      inviteSubmit.disabled = true;
       setError(adminError, "Bekleyen davetler yüklenemedi.");
     });
   }
@@ -1162,7 +1378,9 @@ import {
     adminTabEditors.textContent = `Aktif Editörler (${adminEditors.length})`;
     adminTabInvites.textContent = `Bekleyen Davetler (${adminInvites.length})`;
 
-    if (!adminEditors.length) {
+    if (!adminEditorsLoaded) {
+      adminEditorsList.innerHTML = `<div class="empty-state"><strong>Editörler yükleniyor...</strong></div>`;
+    } else if (!adminEditors.length) {
       adminEditorsList.innerHTML = `<div class="empty-state"><strong>Kayıtlı editör yok</strong></div>`;
     } else {
       adminEditorsList.innerHTML = adminEditors.map((member) => {
@@ -1172,7 +1390,7 @@ import {
         const subParts = [];
         if (member.displayName && member.email) subParts.push(member.displayName);
         if (member.note) subParts.push(member.note);
-        if (!member.email) subParts.push(`UID: ${member.id}`);
+        if (!member.email && !member.displayName) subParts.push(`UID: ${member.id}`);
 
         const controls = isSelf
           ? `<span class="self-tag">Sen (${role === "admin" ? "Yönetici" : "Editör"})</span>`
@@ -1202,6 +1420,7 @@ import {
           sel.disabled = true;
           try {
             await updateDoc(doc(db, "editors", uid), { role: nextRole });
+            setError(adminError, "");
             showToast("Yetki seviyesi güncellendi.");
           } catch (error) {
             console.error("Rol güncellenemedi.", error);
@@ -1222,6 +1441,7 @@ import {
           btn.disabled = true;
           try {
             await deleteDoc(doc(db, "editors", uid));
+            setError(adminError, "");
             showToast("Editör kaldırıldı.");
           } catch (error) {
             console.error("Editör kaldırılamadı.", error);
@@ -1232,7 +1452,9 @@ import {
       });
     }
 
-    if (!adminInvites.length) {
+    if (!adminInvitesLoaded) {
+      adminInvitesList.innerHTML = `<div class="empty-state"><strong>Davetler yükleniyor...</strong></div>`;
+    } else if (!adminInvites.length) {
       adminInvitesList.innerHTML = `<div class="empty-state"><strong>Bekleyen davet yok</strong><span>Yukarıdaki formdan e-posta ile yeni editör davet edebilirsin.</span></div>`;
     } else {
       adminInvitesList.innerHTML = adminInvites.map((invite) => {
@@ -1262,14 +1484,8 @@ import {
           const nextRole = sel.value === "admin" ? "admin" : "editor";
           sel.disabled = true;
           try {
-            const payload = {
-              email: id,
-              role: nextRole,
-              invitedBy: currentUser.uid,
-              createdAt: serverTimestamp()
-            };
-            if (existing.note) payload.note = existing.note;
-            await setDoc(doc(db, "editorInvites", id), payload);
+            await updateDoc(doc(db, "editorInvites", id), { role: nextRole });
+            setError(adminError, "");
             showToast("Davet seviyesi güncellendi.");
           } catch (error) {
             console.error("Davet güncellenemedi.", error);
@@ -1288,6 +1504,7 @@ import {
           btn.disabled = true;
           try {
             await deleteDoc(doc(db, "editorInvites", id));
+            setError(adminError, "");
             showToast("Davet iptal edildi.");
           } catch (error) {
             console.error("Davet silinemedi.", error);
@@ -1336,6 +1553,10 @@ import {
     });
 
     $("copy-class-link").addEventListener("click", async () => {
+      if (window.location.protocol === "file:") {
+        showToast("Paylaşılabilir bağlantı için siteyi yayımlanmış adresinden aç.");
+        return;
+      }
       const url = `${window.location.origin}${window.location.pathname}#sinif/${selectedGrade}-${selectedSection}`;
       try {
         await navigator.clipboard.writeText(url);
@@ -1363,6 +1584,7 @@ import {
       renderCalendar();
     });
     $("today-btn").addEventListener("click", () => {
+      refreshToday();
       selectedDate = new Date(today);
       shownMonth = new Date(today.getFullYear(), today.getMonth(), 1);
       renderPanel();
@@ -1372,6 +1594,27 @@ import {
     $("close-modal").addEventListener("click", closeModal);
     $("cancel-modal").addEventListener("click", closeModal);
     $("cancel-login").addEventListener("click", closeModal);
+    $("cancel-google-link").addEventListener("click", async () => {
+      resetGoogleLinkState();
+      loginForm.reset();
+      setError(loginError, "");
+      setError(loginInfo, "");
+      if (currentUser && !isEditor()) {
+        manualAuthFlow = true;
+        try {
+          await signOut(auth);
+          unsubscribeEditorRole();
+          currentUser = null;
+          userRole = null;
+          updateAuthUI();
+        } catch (error) {
+          console.error("Bağlantı akışı iptal edilirken oturum kapatılamadı.", error);
+          setError(loginError, "İşlem iptal edildi ancak oturum kapatılamadı. Tekrar dene.");
+        } finally {
+          manualAuthFlow = false;
+        }
+      }
+    });
     $("close-admin-btn").addEventListener("click", closeModal);
     backdrop.addEventListener("click", (event) => {
       if (event.target === backdrop) closeModal();
@@ -1380,6 +1623,34 @@ import {
       if (event.key === "Escape" && backdrop.classList.contains("open")) closeModal();
       trapFocus(event);
     });
+    window.addEventListener("beforeunload", (event) => {
+      if (!isHomeworkFormDirty()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+    window.setInterval(() => {
+      if (refreshToday() && currentScreen === "panel") renderPanel();
+    }, 60_000);
+    window.addEventListener("focus", () => {
+      if (refreshToday() && currentScreen === "panel") renderPanel();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && refreshToday() && currentScreen === "panel") renderPanel();
+    });
+    for (const [tab, other] of [
+      [$("tab-calendar"), $("tab-list")],
+      [adminTabEditors, adminTabInvites]
+    ]) {
+      tab.addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const target = event.key === "Home" ? tab.parentElement.firstElementChild
+          : event.key === "End" ? tab.parentElement.lastElementChild
+            : other;
+        target.focus();
+        target.click();
+      });
+    }
 
     // Tarih yardımcıları
     singleDayToggle.addEventListener("change", syncDateControls);
@@ -1421,7 +1692,7 @@ import {
       setError(formError, "");
 
       const grade = homeworkGrade.value;
-      const section = homeworkSection.value.toLocaleUpperCase("tr-TR");
+      const section = homeworkSection.value;
       const subject = homeworkSubject.value.trim();
       const description = homeworkDescription.value.trim();
       const start = homeworkStart.value;
@@ -1431,7 +1702,11 @@ import {
         setError(formError, "Lütfen tüm alanları eksiksiz doldur.");
         return;
       }
-      if (!isValidDate(start) || !isValidDate(end) || end < start) {
+      if (!isValidDate(start) || !isValidDate(end)) {
+        setError(formError, "Geçerli bir tarih seç. Ödev tarihleri 2000-2100 arasında olmalı.");
+        return;
+      }
+      if (end < start) {
         setError(formError, "Son teslim tarihi başlangıç tarihinden önce olamaz.");
         return;
       }
@@ -1439,8 +1714,14 @@ import {
         setError(formError, "Ödev kaydetmek için editör hesabıyla giriş yap.");
         return;
       }
+      if (editingHomeworkId &&
+          !canManageHomework(homework.find((item) => item.id === editingHomeworkId))) {
+        setError(formError, "Yalnızca kendi eklediğin ödevleri düzenleyebilirsin.");
+        return;
+      }
 
       homeworkSubmit.disabled = true;
+      const requestToken = homeworkRequestToken;
       try {
         if (editingHomeworkId) {
           await updateDoc(doc(db, "homework", editingHomeworkId), {
@@ -1453,9 +1734,13 @@ import {
             updatedBy: currentUser.uid,
             updatedAt: serverTimestamp()
           });
+          if (requestToken !== homeworkRequestToken) {
+            showToast("Ödev güncellendi; açık ekran değiştirilmedi.");
+            return;
+          }
           showToast("Ödev güncellendi.");
           editingHomeworkId = null;
-          closeModal();
+          closeModal({ force: true });
         } else {
           await addDoc(collection(db, "homework"), {
             grade,
@@ -1467,17 +1752,22 @@ import {
             createdBy: currentUser.uid,
             createdAt: serverTimestamp()
           });
+          if (requestToken !== homeworkRequestToken) {
+            showToast("Ödev eklendi; açık ekran değiştirilmedi.");
+            return;
+          }
           selectedDate = parseDate(start);
           shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
 
           if (keepModalOpen.checked) {
             homeworkSubject.value = "";
             homeworkDescription.value = "";
+            saveHomeworkFormBaseline();
             homeworkSubject.focus();
             showToast(`${grade}-${section} ödevi eklendi. Sıradakini yazabilirsin.`);
           } else {
             showToast(`${grade}-${section} ödevi eklendi.`);
-            closeModal();
+            closeModal({ force: true });
           }
         }
 
@@ -1488,9 +1778,19 @@ import {
         }
       } catch (error) {
         console.error("Ödev kaydedilemedi.", error);
-        setError(formError, "Kaydedilemedi. Editör yetkini ve Firestore kurallarını kontrol et.");
+        if (requestToken === homeworkRequestToken) {
+          setError(formError, String(error.code || "").startsWith("app-check/")
+            ? "Güvenlik doğrulaması başarısız. Farklı bir ağ deneyip tekrar dene."
+            : error.code === "permission-denied"
+              ? "Bu ödevi kaydetme iznin yok. Yalnızca kendi ödevlerini düzenleyebilirsin."
+              : error.code === "not-found"
+                ? "Ödev artık bulunamıyor; listeyi yenile."
+                : error.code === "unavailable"
+                  ? "Kaydedilemedi. İnternet bağlantını kontrol edip tekrar dene."
+                  : "Kaydedilemedi. Biraz sonra tekrar dene.");
+        }
       } finally {
-        homeworkSubmit.disabled = false;
+        if (requestToken === homeworkRequestToken) homeworkSubmit.disabled = false;
       }
     });
 
@@ -1515,6 +1815,10 @@ import {
         setError(adminError, "Bu e-posta zaten aktif editör listesinde.");
         return;
       }
+      if (adminInvites.some((invite) => invite.id === email)) {
+        setError(adminError, "Bu e-posta için davet zaten var. Yetkisini davetler listesinden değiştirebilirsin.");
+        return;
+      }
 
       inviteSubmit.disabled = true;
       try {
@@ -1526,6 +1830,7 @@ import {
         };
         if (note) payload.note = note;
         await setDoc(doc(db, "editorInvites", email), payload);
+        setError(adminError, "");
         inviteForm.reset();
         switchAdminTab("invites");
         showToast(`${email} için davet oluşturuldu.`);
@@ -1548,11 +1853,18 @@ import {
 
   onAuthStateChanged(auth, async (user) => {
     if (manualAuthFlow) return;
+    const previousUid = currentUser && currentUser.uid;
+    unsubscribeEditorRole();
+    if (previousUid && (!user || previousUid !== user.uid) && backdrop.classList.contains("open")) {
+      closeModal({ force: true });
+    }
     currentUser = user;
     userRole = null;
 
     if (!user) {
       authReady = true;
+      unsubscribeAdminListeners();
+      setServiceNotice("", "auth");
       updateAuthUI();
       return;
     }
@@ -1561,12 +1873,27 @@ import {
       const result = await resolveEditorRole(user);
       if (!currentUser || currentUser.uid !== user.uid) return;
       userRole = result.role;
+      if (!result.role) {
+        await signOut(auth);
+        currentUser = null;
+        userRole = null;
+        if (result.reason === "not-invited" || result.reason === "unverified") {
+          setServiceNotice("Bu hesap için editör yetkisi yok. Davetli e-posta adresinle giriş yap.", "auth");
+        }
+        authReady = true;
+        updateAuthUI();
+        return;
+      }
+      setServiceNotice("", "auth");
+      subscribeEditorRole(user);
       if (result.claimedInvite) {
         showToast(`Editör davetin onaylandı (${userRole === "admin" ? "Yönetici" : "Editör"}).`);
       }
     } catch (error) {
       console.error("Yetki durumu kontrol edilemedi.", error);
-      setServiceNotice("Yetki durumu kontrol edilemedi. Firestore kurallarını kontrol et.");
+      setServiceNotice(error.code === "unavailable"
+        ? "Yetki durumu okunamadı. İnternet bağlantını kontrol edip sayfayı yenile."
+        : "Yetki durumu okunamadı. Firestore kurallarının yayımlandığını kontrol et.");
     }
 
     authReady = true;

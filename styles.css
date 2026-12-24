@@ -11,8 +11,6 @@
   --accent-border: #d7d2ff;
   --green: #1f8a65;
   --green-soft: #e8f7f1;
-  --orange: #c9771d;
-  --orange-soft: #fff4e6;
   --danger: #bf3f4d;
   --danger-soft: #fff0f2;
   --shadow: 0 18px 46px rgba(34, 39, 73, .08);
@@ -40,7 +38,7 @@ body {
     radial-gradient(ellipse at 50% 18%, rgba(107, 92, 231, .075), transparent 46%),
     var(--canvas);
   color: var(--ink);
-  font: 15px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 button, input, select, textarea { font: inherit; }
@@ -258,7 +256,7 @@ select:focus, input:focus, textarea:focus {
 .class-panel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .service-notice {
-  padding: 11px 14px; margin-bottom: 16px;
+  max-width: 1280px; padding: 11px 14px; margin: 12px auto 16px;
   border: 1px solid #f0d7a8; border-radius: 11px;
   color: #805a1f; background: #fff8e9; font-size: 13px;
 }
@@ -353,10 +351,6 @@ select:focus, input:focus, textarea:focus {
 }
 .task-card:hover { border-color: var(--accent-border); box-shadow: 0 6px 16px rgba(45, 48, 86, .06); }
 .task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.subject {
-  margin: 0; font-size: 14px; font-weight: 750; color: var(--ink);
-  display: inline-flex; align-items: center; gap: 6px;
-}
 .subject-pill {
   display: inline-block; padding: 2px 8px; border-radius: 999px;
   font-size: 11px; font-weight: 700;
@@ -440,10 +434,9 @@ select:focus, input:focus, textarea:focus {
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
 .field { display: grid; gap: 6px; }
 .field.full { grid-column: 1 / -1; }
-.field label { color: #4f5870; font-size: 12px; font-weight: 650; }
+.field label, .field-label { color: #4f5870; font-size: 12px; font-weight: 650; }
 .field input, .field select, .field textarea { width: 100%; min-height: 41px; padding: 9px 11px; font-size: 13px; }
 .field textarea { min-height: 96px; resize: vertical; line-height: 1.5; }
-.field-hint { color: var(--muted); font-size: 11px; }
 
 /* Kolay Tarih Seçimi */
 .date-helper-box {
@@ -497,6 +490,7 @@ select:focus, input:focus, textarea:focus {
 }
 
 .modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
+.invite-actions { margin-top: 12px; }
 
 /* Google ile Giriş */
 .google-btn {
@@ -509,6 +503,7 @@ select:focus, input:focus, textarea:focus {
 }
 .google-btn:hover { background: #f8f9fc; border-color: #c2c9d9; box-shadow: 0 4px 12px rgba(24, 30, 56, .07); }
 .google-btn svg { width: 19px; height: 19px; }
+.cancel-google-link { width: 100%; margin-top: 8px; }
 
 .divider {
   display: flex; align-items: center; gap: 12px;
@@ -589,9 +584,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 }
 
 @media (max-width: 640px) {
-  .topbar { height: 62px; padding: 0 14px; }
+  .topbar { height: auto; min-height: 62px; padding: 8px 14px; flex-wrap: wrap; }
+  .service-notice { margin: 10px 13px 14px; }
   .brand-name { font-size: 15px; }
-  .user-pill { display: none; }
+  .topbar-actions { gap: 5px; flex-wrap: wrap; }
+  .user-pill { max-width: 125px; height: 32px; padding: 0 7px; font-size: 10px; }
+  .user-pill-text { max-width: 105px; }
+  .role-chip { display: none; }
   .nav-btn { min-height: 33px; padding: 0 9px; font-size: 11px; }
   main { padding: 22px 13px 40px; }
   .landing-screen { min-height: calc(100vh - 62px); padding: 18px 13px; }
@@ -608,8 +607,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   .day { min-height: 68px; padding: 5px 3px; }
   .day-number { width: 22px; height: 22px; font-size: 11px; }
   .day-count-dot { min-width: 15px; height: 15px; font-size: 9px; }
-  .day-item { padding: 1px 3px; font-size: 8px; }
-  .more-items { font-size: 8px; }
+  .day-item { padding: 1px 3px; font-size: 9px; }
+  .more-items { font-size: 9px; }
   .weekday { font-size: 9px; padding: 6px 0; }
   .task-list { grid-template-columns: 1fr; }
   .form-grid, .date-range-fields, .invite-form-grid { grid-template-columns: 1fr; }

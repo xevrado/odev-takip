@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6fb">
+  <meta name="description" content="Sınıfını seç, ödevleri takvimden takip et ve yaklaşan teslim tarihlerini kaçırma.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' https://www.gstatic.com https://www.google.com https://www.recaptcha.net https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.gstatic.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://www.google.com https://www.recaptcha.net https://apis.google.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://www.recaptcha.net">
   <title>Ödev Takip</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236b5ce7'/%3E%3Cpath d='M10 8h12a2 2 0 0 1 2 2v14a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 8 24V10a2 2 0 0 1 2-2Z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M11.5 14h9m-9 4h9m-9 4h5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
@@ -32,6 +34,8 @@
       <button class="nav-btn" id="home-link" type="button" hidden>Başlangıç</button>
     </div>
   </header>
+
+  <div id="service-notice" class="service-notice" role="status" hidden></div>
 
   <!-- 1. Başlangıç Ekranı -->
   <main id="welcome-screen" class="landing-screen">
@@ -98,7 +102,7 @@
       <div class="class-panel-identity">
         <div class="class-emblem" id="panel-emblem">9-A</div>
         <div class="class-panel-meta">
-          <h1 id="panel-title">9-A Sınıfı Paneli</h1>
+          <h1 id="panel-title">Ödevler</h1>
           <div class="class-panel-stats">
             <span id="panel-total-count">0 ödev</span>
             <span class="stat-dot" aria-hidden="true">•</span>
@@ -119,17 +123,15 @@
       </div>
     </section>
 
-    <div id="service-notice" class="service-notice" role="status" hidden></div>
-
     <div class="view-bar">
       <div class="segmented" role="tablist" aria-label="Görünüm">
-        <button type="button" id="tab-calendar" class="active" role="tab" aria-selected="true">Takvim</button>
-        <button type="button" id="tab-list" role="tab" aria-selected="false">Tüm Ödevler</button>
+        <button type="button" id="tab-calendar" class="active" role="tab" aria-selected="true" aria-controls="calendar-view">Takvim</button>
+        <button type="button" id="tab-list" role="tab" aria-selected="false" aria-controls="list-view">Tüm Ödevler</button>
       </div>
       <span class="class-panel-stats" id="class-live-hint">Sadece bu sınıfa ait ödevler gösteriliyor</span>
     </div>
 
-    <div class="layout" id="calendar-view">
+    <div class="layout" id="calendar-view" role="tabpanel" aria-labelledby="tab-calendar" tabindex="0">
       <section class="panel calendar-panel" aria-label="Sınıf ödev takvimi">
         <div class="calendar-head">
           <h2 class="month-title" id="month-title"></h2>
@@ -162,7 +164,7 @@
       </aside>
     </div>
 
-    <section class="panel list-view-panel" id="list-view" hidden aria-label="Bu sınıftaki tüm ödevler">
+    <section class="panel list-view-panel" id="list-view" role="tabpanel" aria-labelledby="tab-list" tabindex="0" hidden aria-label="Bu sınıftaki tüm ödevler">
       <div id="all-tasks-container"></div>
     </section>
   </main>
@@ -212,8 +214,8 @@
               <option value="Bilişim Teknolojileri"></option>
             </datalist>
           </div>
-          <div class="field full">
-            <label>Tarih seçimi</label>
+          <div class="field full" role="group" aria-labelledby="date-selection-label">
+            <span class="field-label" id="date-selection-label">Tarih seçimi</span>
             <div class="date-helper-box">
               <div class="date-helper-top">
                 <label class="single-day-toggle">
@@ -232,11 +234,11 @@
               <div class="date-range-fields" id="date-range-fields">
                 <div>
                   <label class="sub-label" for="homework-start" id="homework-start-label">Başlangıç günü</label>
-                  <input id="homework-start" type="date" required>
+                  <input id="homework-start" type="date" min="2000-01-01" max="2100-12-31" required>
                 </div>
                 <div id="homework-end-wrap">
                   <label class="sub-label" for="homework-end">Son teslim günü</label>
-                  <input id="homework-end" type="date" required>
+                  <input id="homework-end" type="date" min="2000-01-01" max="2100-12-31" required>
                 </div>
               </div>
             </div>
@@ -270,6 +272,7 @@
           </svg>
           <span id="google-login-label">Google ile giriş yap</span>
         </button>
+        <button class="secondary-btn cancel-google-link" id="cancel-google-link" type="button" hidden>Bağlantı işleminden vazgeç</button>
         <div class="divider">veya e-posta ile</div>
         <form id="login-form">
           <div class="form-grid">
@@ -313,18 +316,18 @@
           </div>
           <p class="invite-note">Davet edilen kişi aynı e-posta ile Google (veya doğrulanmış e-posta) üzerinden giriş yaptığında otomatik olarak yetkisini alır.</p>
           <p class="form-error" id="admin-error" role="alert" hidden></p>
-          <div class="modal-actions" style="margin-top: 12px;">
-            <button class="primary-btn" id="invite-submit" type="submit">Davet / Editör ekle</button>
+          <div class="modal-actions invite-actions">
+            <button class="primary-btn" id="invite-submit" type="submit" disabled>Davet gönder</button>
           </div>
         </form>
 
         <div class="admin-tabs" role="tablist" aria-label="Editör listesi">
-          <button type="button" class="admin-tab active" id="admin-tab-editors" role="tab" aria-selected="true">Aktif Editörler (0)</button>
-          <button type="button" class="admin-tab" id="admin-tab-invites" role="tab" aria-selected="false">Bekleyen Davetler (0)</button>
+          <button type="button" class="admin-tab active" id="admin-tab-editors" role="tab" aria-selected="true" aria-controls="admin-editors-list">Aktif Editörler (0)</button>
+          <button type="button" class="admin-tab" id="admin-tab-invites" role="tab" aria-selected="false" aria-controls="admin-invites-list">Bekleyen Davetler (0)</button>
         </div>
 
-        <div class="member-list" id="admin-editors-list"></div>
-        <div class="member-list" id="admin-invites-list" hidden></div>
+        <div class="member-list" id="admin-editors-list" role="tabpanel" aria-labelledby="admin-tab-editors" tabindex="0"></div>
+        <div class="member-list" id="admin-invites-list" role="tabpanel" aria-labelledby="admin-tab-invites" tabindex="0" hidden></div>
 
         <div class="modal-actions">
           <button class="secondary-btn" id="close-admin-btn" type="button">Kapat</button>

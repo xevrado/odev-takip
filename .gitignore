@@ -1,2 +1,7 @@
 node_modules/
 .firebase/
+not.txt
+.env
+.env.*
+*.log
+firebase-debug.log*
