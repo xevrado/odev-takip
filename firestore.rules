@@ -2,9 +2,44 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function normalizedAuthEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function editorDocPath(userId) {
+      return /databases/$(database)/documents/editors/$(userId);
+    }
+
+    function inviteDocPath(email) {
+      return /databases/$(database)/documents/editorInvites/$(email);
+    }
+
     function isEditor() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/editors/$(request.auth.uid));
+      return isSignedIn() && exists(editorDocPath(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isEditor()
+        && get(editorDocPath(request.auth.uid)).data.get('role', 'editor') == 'admin';
+    }
+
+    function validRole(role) {
+      return role in ['admin', 'editor'];
+    }
+
+    function validHomeworkDate(value) {
+      return value is string
+        && value.matches('^((000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-((01|03|05|07|08|10|12)-(0[1-9]|[12][0-9]|3[01])|(04|06|09|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|(([0-9]{2}(0[48]|[2468][048]|[13579][26])|(04|08|12|16|20|24|28|32|36|40|44|48|52|56|60|64|68|72|76|80|84|88|92|96)00)-02-29))$');
     }
 
     function validHomework(data) {
@@ -14,7 +49,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'grade', 'section', 'subject', 'description',
-          'start', 'end', 'createdBy', 'createdAt'
+          'start', 'end', 'createdBy', 'createdAt',
+          'updatedBy', 'updatedAt'
         ])
         && data.grade in ['5', '6', '7', '8', '9', '10', '11', '12']
         && data.section in ['A', 'B', 'C', 'D', 'E', 'F']
@@ -24,25 +60,94 @@ service cloud.firestore {
         && data.description is string
         && data.description.size() > 0
         && data.description.size() <= 500
-        && data.start is string
-        && data.start.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && data.end is string
-        && data.end.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && validHomeworkDate(data.start)
+        && validHomeworkDate(data.end)
         && data.end >= data.start
-        && data.createdBy == request.auth.uid
+        && data.createdBy is string
         && data.createdAt is timestamp;
+    }
+
+    function hasMatchingInvite() {
+      return hasVerifiedEmail() && exists(inviteDocPath(normalizedAuthEmail()));
+    }
+
+    function matchingInvite() {
+      return get(inviteDocPath(normalizedAuthEmail())).data;
+    }
+
+    function validEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 160
+        && email == email.lower()
+        && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function validInvite(inviteId, data) {
+      return validEmail(inviteId)
+        && data.keys().hasAll(['email', 'role', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'note', 'invitedBy', 'createdAt'])
+        && data.email == inviteId
+        && validRole(data.role)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 80))
+        && data.invitedBy == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function validEditorClaim(userId, data) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && hasMatchingInvite()
+        && data.keys().hasAll(['email', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['email', 'role', 'displayName', 'note', 'invitedBy', 'joinedAt'])
+        && data.email == normalizedAuthEmail()
+        && data.role == matchingInvite().role
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 80))
+        && (!('invitedBy' in data) || data.invitedBy == matchingInvite().invitedBy)
+        && data.joinedAt == request.time;
     }
 
     match /homework/{homeworkId} {
       allow read: if true;
-      allow create: if isEditor() && validHomework(request.resource.data);
-      allow update: if false;
+      allow create: if isEditor()
+        && validHomework(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isEditor()
+        && validHomework(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
       allow delete: if isEditor();
     }
 
     match /editors/{userId} {
-      allow get: if request.auth != null && request.auth.uid == userId;
-      allow list, create, update, delete: if false;
+      allow get: if (isSignedIn() && request.auth.uid == userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if validEditorClaim(userId, request.resource.data)
+        || (
+          isAdmin()
+          && request.resource.data.keys().hasAll(['role'])
+          && request.resource.data.keys().hasOnly(['email', 'role', 'displayName', 'note', 'invitedBy', 'joinedAt'])
+          && validRole(request.resource.data.role)
+          && (!('email' in request.resource.data) || validEmail(request.resource.data.email))
+          && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 80))
+        );
+      allow update: if isAdmin()
+        && userId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'note'])
+        && validRole(request.resource.data.get('role', 'editor'))
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 80));
+      allow delete: if isAdmin() && userId != request.auth.uid;
+    }
+
+    match /editorInvites/{inviteEmail} {
+      allow get: if isAdmin() || (hasVerifiedEmail() && normalizedAuthEmail() == inviteEmail);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && validInvite(inviteEmail, request.resource.data);
+      allow delete: if isAdmin() || (hasVerifiedEmail() && normalizedAuthEmail() == inviteEmail);
     }
   }
 }

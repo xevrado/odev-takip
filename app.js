@@ -1,0 +1,1457 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getFirestore,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+(function () {
+  "use strict";
+
+  const grades = Array.from({ length: 8 }, (_, index) => String(index + 5));
+  const sections = "ABCDEF".split("");
+  const monthNames = [
+    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"
+  ];
+  const weekdays = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+
+  // Birbirinden ayırt edilebilen ders renk paletleri
+  const subjectPalette = [
+    { color: "#6b5ce7", bg: "#f0eeff", text: "#493ab8" },
+    { color: "#2f80ed", bg: "#ebf3ff", text: "#1e5db5" },
+    { color: "#0f969c", bg: "#e6f7f7", text: "#096a6e" },
+    { color: "#2a9d6f", bg: "#e9f7f0", text: "#1d6f4e" },
+    { color: "#c97b1e", bg: "#fff4e6", text: "#8f5411" },
+    { color: "#d44d7e", bg: "#ffeff5", text: "#9c2d56" },
+    { color: "#8c54d0", bg: "#f5eeff", text: "#6232a0" },
+    { color: "#3d6098", bg: "#edf2fa", text: "#28436e" }
+  ];
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyAqrW_WnSZ4XPTjBowFhZCAxzPJRkFtZm8",
+    authDomain: "okul-odev-takip.firebaseapp.com",
+    projectId: "okul-odev-takip",
+    storageBucket: "okul-odev-takip.firebasestorage.app",
+    messagingSenderId: "768033872150",
+    appId: "1:768033872150:web:d39d23b38a9dcd87959837",
+    measurementId: "G-8ZKXH4SSTJ"
+  };
+
+  const firebaseApp = initializeApp(firebaseConfig);
+  initializeAppCheck(firebaseApp, {
+    provider: new ReCaptchaEnterpriseProvider("6Lc18k4uAAAAADNliuN3Cmm5e4RwAO_1Ve9jyB7C"),
+    isTokenAutoRefreshEnabled: true
+  });
+  const auth = getAuth(firebaseApp);
+  const db = getFirestore(firebaseApp);
+  const googleProvider = new GoogleAuthProvider();
+  googleProvider.setCustomParameters({ prompt: "select_account" });
+
+  // Uygulama durumu
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let currentScreen = "welcome"; // welcome | classes | panel
+  let panelView = "calendar"; // calendar | list
+
+  let selectedGrade = "9";
+  let selectedSection = "A";
+  let shownMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  let selectedDate = new Date(today);
+
+  let homework = [];
+  let homeworkUnsubscribe = null;
+  let homeworkSubToken = 0;
+
+  let currentUser = null;
+  let userRole = null; // null | "editor" | "admin"
+  let authReady = false;
+  let manualAuthFlow = false;
+
+  let editingHomeworkId = null;
+  let pendingAfterLogin = null; // "homework" | "admin" | null
+  let lastTriggerEl = null;
+
+  let adminTab = "editors"; // editors | invites
+  let adminEditors = [];
+  let adminInvites = [];
+  let adminEditorsUnsub = null;
+  let adminInvitesUnsub = null;
+
+  let toastTimer = null;
+
+  // DOM yardımcıları
+  const $ = (id) => document.getElementById(id);
+
+  const welcomeScreen = $("welcome-screen");
+  const classesScreen = $("classes-screen");
+  const classPickerForm = $("class-picker-form");
+  const classGradeSelect = $("class-grade-select");
+  const classSectionSelect = $("class-section-select");
+  const classPanelScreen = $("class-panel-screen");
+  const navClassesBtn = $("nav-classes");
+  const homeLinkBtn = $("home-link");
+  const signOutBtn = $("sign-out");
+  const openAdminBtn = $("open-admin");
+  const userPill = $("user-pill");
+  const userDisplay = $("user-display");
+  const userRoleChip = $("user-role-chip");
+
+  const backdrop = $("modal-backdrop");
+  const modalDialog = $("modal-dialog");
+  const modalTitle = $("modal-title");
+  const modalSubtitle = $("modal-subtitle");
+
+  const homeworkForm = $("homework-form");
+  const homeworkGrade = $("homework-grade");
+  const homeworkSection = $("homework-section");
+  const homeworkSubject = $("homework-subject");
+  const homeworkStart = $("homework-start");
+  const homeworkEnd = $("homework-end");
+  const homeworkEndWrap = $("homework-end-wrap");
+  const homeworkStartLabel = $("homework-start-label");
+  const dateRangeFields = $("date-range-fields");
+  const singleDayToggle = $("single-day-toggle");
+  const dateDurationPill = $("date-duration-pill");
+  const homeworkDescription = $("homework-description");
+  const keepOpenRow = $("keep-open-row");
+  const keepModalOpen = $("keep-modal-open");
+  const homeworkSubmit = $("homework-submit");
+  const formError = $("form-error");
+
+  const loginView = $("login-view");
+  const loginForm = $("login-form");
+  const googleLoginBtn = $("google-login-btn");
+  const loginEmail = $("login-email");
+  const loginPassword = $("login-password");
+  const loginError = $("login-error");
+  const loginInfo = $("login-info");
+  const loginSubmit = $("login-submit");
+
+  const adminView = $("admin-view");
+  const inviteForm = $("invite-form");
+  const inviteEmail = $("invite-email");
+  const inviteRole = $("invite-role");
+  const inviteNote = $("invite-note");
+  const inviteSubmit = $("invite-submit");
+  const adminError = $("admin-error");
+  const adminTabEditors = $("admin-tab-editors");
+  const adminTabInvites = $("admin-tab-invites");
+  const adminEditorsList = $("admin-editors-list");
+  const adminInvitesList = $("admin-invites-list");
+
+  function isEditor() {
+    return userRole === "editor" || userRole === "admin";
+  }
+
+  function isAdmin() {
+    return userRole === "admin";
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[char]));
+  }
+
+  function normalizeEmail(email) {
+    return String(email || "").trim().toLowerCase();
+  }
+
+  function isValidEmail(email) {
+    return typeof email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  }
+
+  function dateKey(date) {
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0")
+    ].join("-");
+  }
+
+  function isValidDate(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(value + "T00:00:00");
+    return !Number.isNaN(parsed.getTime()) && dateKey(parsed) === value;
+  }
+
+  function parseDate(value) {
+    const [y, m, d] = value.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function addDays(date, amount) {
+    const next = new Date(date);
+    next.setDate(next.getDate() + amount);
+    return next;
+  }
+
+  function daysBetweenInclusive(startKey, endKey) {
+    if (!isValidDate(startKey) || !isValidDate(endKey) || endKey < startKey) return 0;
+    const startUtc = Date.UTC(...startKey.split("-").map((v, i) => (i === 1 ? Number(v) - 1 : Number(v))));
+    const endUtc = Date.UTC(...endKey.split("-").map((v, i) => (i === 1 ? Number(v) - 1 : Number(v))));
+    return Math.round((endUtc - startUtc) / 86400000) + 1;
+  }
+
+  function formatDurationLabel(startKey, endKey) {
+    const days = daysBetweenInclusive(startKey, endKey);
+    if (days <= 0) return "Geçersiz tarih";
+    if (days === 1) return "Tek gün";
+    if (days === 7) return "1 hafta";
+    return days + " gün";
+  }
+
+  function formatDate(date, options) {
+    return new Intl.DateTimeFormat("tr-TR", options).format(date);
+  }
+
+  function subjectStyleAttr(subject) {
+    const clean = String(subject || "").trim().toLocaleLowerCase("tr-TR");
+    let hash = 0;
+    for (let i = 0; i < clean.length; i += 1) {
+      hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+    }
+    const theme = subjectPalette[hash % subjectPalette.length];
+    return `--item-color:${theme.color};--item-bg:${theme.bg};--item-text:${theme.text}`;
+  }
+
+  function getTimestampMs(value) {
+    if (!value) return Number.MAX_SAFE_INTEGER;
+    if (typeof value.toMillis === "function") return value.toMillis();
+    if (typeof value.seconds === "number") return value.seconds * 1000;
+    return Number.MAX_SAFE_INTEGER;
+  }
+
+  function compareHomework(a, b) {
+    if (a.start !== b.start) return a.start.localeCompare(b.start);
+    if (a.end !== b.end) return a.end.localeCompare(b.end);
+    const subjCmp = a.subject.localeCompare(b.subject, "tr-TR");
+    if (subjCmp !== 0) return subjCmp;
+    const tsA = getTimestampMs(a.createdAt);
+    const tsB = getTimestampMs(b.createdAt);
+    if (tsA !== tsB) return tsA - tsB;
+    return a.id.localeCompare(b.id);
+  }
+
+  function parseClassCode(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    const match = raw.trim().toUpperCase().match(/^(\d{1,2})[-_\s]?([A-F])$/);
+    if (!match) return null;
+    const [, grade, section] = match;
+    if (!grades.includes(grade) || !sections.includes(section)) return null;
+    return { grade, section };
+  }
+
+  function showToast(message) {
+    const toast = $("toast");
+    toast.textContent = message;
+    toast.classList.add("show");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove("show"), 2800);
+  }
+
+  function setServiceNotice(message) {
+    const notice = $("service-notice");
+    notice.textContent = message;
+    notice.hidden = !message;
+  }
+
+  function setError(el, message) {
+    el.textContent = message || "";
+    el.hidden = !message;
+  }
+
+  function updateAuthUI() {
+    const signedIn = Boolean(currentUser);
+    signOutBtn.hidden = !signedIn;
+    openAdminBtn.hidden = !isAdmin();
+    userPill.hidden = !signedIn;
+
+    if (signedIn) {
+      userDisplay.textContent = currentUser.displayName || currentUser.email || "Hesap";
+      if (isAdmin()) {
+        userRoleChip.textContent = "Yönetici";
+        userRoleChip.className = "role-chip admin";
+      } else if (isEditor()) {
+        userRoleChip.textContent = "Editör";
+        userRoleChip.className = "role-chip editor";
+      } else {
+        userRoleChip.textContent = "Üye";
+        userRoleChip.className = "role-chip";
+      }
+    }
+
+    $("agenda-add-btn").hidden = !isEditor();
+    if (currentScreen === "panel") {
+      renderPanel();
+    }
+  }
+
+  function populateHomeworkSelects() {
+    homeworkGrade.replaceChildren();
+    grades.forEach((grade) => homeworkGrade.add(new Option(grade + ". sınıf", grade)));
+    homeworkSection.replaceChildren();
+    sections.forEach((section) => homeworkSection.add(new Option(section + " Şubesi", section)));
+  }
+
+  function resetClassPicker() {
+    classGradeSelect.value = "";
+    classSectionSelect.replaceChildren(new Option("Önce sınıf düzeyi seç", ""));
+    classSectionSelect.disabled = true;
+    classPickerForm.querySelector('button[type="submit"]').disabled = true;
+  }
+
+  function populateClassPicker() {
+    classGradeSelect.replaceChildren(new Option("Sınıf düzeyi seç", ""));
+    grades.forEach((grade) => {
+      classGradeSelect.add(new Option(`${grade}. Sınıf`, grade));
+    });
+    resetClassPicker();
+  }
+
+  function updateClassPicker() {
+    const hasGrade = grades.includes(classGradeSelect.value);
+    const hasSection = sections.includes(classSectionSelect.value);
+    classPickerForm.querySelector('button[type="submit"]').disabled = !(hasGrade && hasSection);
+  }
+
+  /* ==================== YÖNLENDİRME (ROUTING) ==================== */
+  function navigateTo(hash, replace = false) {
+    if (replace) {
+      history.replaceState(null, "", hash || "#");
+      applyRouteFromHash();
+      return;
+    }
+    if (window.location.hash === hash) {
+      applyRouteFromHash();
+      return;
+    }
+    window.location.hash = hash;
+  }
+
+  function applyRouteFromHash() {
+    const raw = (window.location.hash || "").replace(/^#\/?/, "");
+    if (!raw || raw === "baslangic") {
+      showWelcomeScreen();
+      return;
+    }
+    if (raw === "siniflar") {
+      showClassesScreen();
+      return;
+    }
+    if (raw.startsWith("sinif/")) {
+      const parsed = parseClassCode(decodeURIComponent(raw.slice(6)));
+      if (parsed) {
+        showClassPanelScreen(parsed.grade, parsed.section);
+        return;
+      }
+    }
+    showClassesScreen();
+  }
+
+  function updateNavButtons() {
+    homeLinkBtn.hidden = currentScreen === "welcome";
+    navClassesBtn.hidden = currentScreen !== "panel";
+  }
+
+  function showWelcomeScreen() {
+    currentScreen = "welcome";
+    unsubscribeHomework();
+    welcomeScreen.hidden = false;
+    classesScreen.hidden = true;
+    classPanelScreen.hidden = true;
+    document.title = "Ödev Takip";
+    updateNavButtons();
+  }
+
+  function showClassesScreen() {
+    currentScreen = "classes";
+    unsubscribeHomework();
+    welcomeScreen.hidden = true;
+    classesScreen.hidden = false;
+    classPanelScreen.hidden = true;
+    document.title = "Sınıfını seç • Ödev Takip";
+    updateNavButtons();
+    resetClassPicker();
+  }
+
+  function showClassPanelScreen(grade, section) {
+    const changedClass = grade !== selectedGrade || section !== selectedSection;
+    selectedGrade = grade;
+    selectedSection = section;
+    currentScreen = "panel";
+
+    welcomeScreen.hidden = true;
+    classesScreen.hidden = true;
+    classPanelScreen.hidden = false;
+    classPanelScreen.setAttribute("data-grade", grade);
+    document.title = `${grade}-${section} Sınıfı • Ödev Takip`;
+    updateNavButtons();
+
+    $("panel-emblem").textContent = `${grade}-${section}`;
+    $("panel-title").textContent = `${grade}-${section} Sınıfı Paneli`;
+
+    if (changedClass || !homeworkUnsubscribe) {
+      homework = [];
+      subscribeClassHomework(grade, section);
+    }
+    renderPanel();
+  }
+
+  /* ==================== FIRESTORE SINIF DİNLEYİCİSİ ==================== */
+  function unsubscribeHomework() {
+    if (homeworkUnsubscribe) {
+      homeworkUnsubscribe();
+      homeworkUnsubscribe = null;
+    }
+    homeworkSubToken += 1;
+  }
+
+  function subscribeClassHomework(grade, section) {
+    unsubscribeHomework();
+    const myToken = homeworkSubToken;
+    setServiceNotice(`${grade}-${section} sınıfı ödevleri yükleniyor...`);
+
+    // Composite index gerektirmeden sadece seçili sınıfın ödevlerini çeker
+    const q = query(
+      collection(db, "homework"),
+      where("grade", "==", grade),
+      where("section", "==", section)
+    );
+
+    homeworkUnsubscribe = onSnapshot(q, (snapshot) => {
+      if (myToken !== homeworkSubToken) return;
+      homework = snapshot.docs
+        .map((snap) => ({ id: snap.id, ...snap.data() }))
+        .filter((item) =>
+          grades.includes(item.grade) &&
+          sections.includes(item.section) &&
+          typeof item.subject === "string" &&
+          typeof item.description === "string" &&
+          isValidDate(item.start) &&
+          isValidDate(item.end) &&
+          item.end >= item.start
+        )
+        .sort(compareHomework);
+      setServiceNotice("");
+      if (currentScreen === "panel") renderPanel();
+    }, (error) => {
+      if (myToken !== homeworkSubToken) return;
+      console.error("Firestore sınıf ödevleri okunamadı.", error);
+      setServiceNotice("Ödevler yüklenemedi. Firestore okuma kurallarını ve bağlantını kontrol et.");
+    });
+  }
+
+  /* ==================== SINIF PANELİ RENDER ==================== */
+  function tasksOn(date) {
+    const key = dateKey(date);
+    return homework.filter((item) => item.start <= key && item.end >= key);
+  }
+
+  function updatePanelStats() {
+    const todayStr = dateKey(today);
+    const total = homework.length;
+    const activeUpcoming = homework.filter((item) => item.end >= todayStr).length;
+    $("panel-total-count").textContent = `${total} ödev`;
+    $("panel-upcoming-count").textContent = `${activeUpcoming} aktif / yaklaşan`;
+  }
+
+  function renderCalendar() {
+    $("month-title").textContent = `${monthNames[shownMonth.getMonth()]} ${shownMonth.getFullYear()}`;
+    const grid = $("calendar-grid");
+    const first = new Date(shownMonth.getFullYear(), shownMonth.getMonth(), 1);
+    const mondayOffset = (first.getDay() + 6) % 7;
+    const gridStart = new Date(first);
+    gridStart.setDate(first.getDate() - mondayOffset);
+    const todayStr = dateKey(today);
+    const selectedStr = dateKey(selectedDate);
+
+    let html = `<div class="calendar-row" role="row">` +
+      weekdays.map((day) => `<div class="weekday" role="columnheader">${day}</div>`).join("") +
+      `</div>`;
+
+    for (let week = 0; week < 6; week += 1) {
+      html += `<div class="calendar-row" role="row">`;
+      for (let dayIdx = 0; dayIdx < 7; dayIdx += 1) {
+        const index = week * 7 + dayIdx;
+        const date = addDays(gridStart, index);
+        const key = dateKey(date);
+        const tasks = tasksOn(date);
+        const classes = ["day"];
+        if (date.getMonth() !== shownMonth.getMonth()) classes.push("outside");
+        if (key === todayStr) classes.push("today");
+        if (key === selectedStr) classes.push("selected");
+
+        const labels = tasks.slice(0, 3).map((item) =>
+          `<span class="day-item" style="${subjectStyleAttr(item.subject)}" title="${escapeHtml(item.subject + ": " + item.description)}">${escapeHtml(item.subject)}</span>`
+        ).join("");
+        const more = tasks.length > 3 ? `<span class="more-items">+${tasks.length - 3} ödev</span>` : "";
+        const countDot = tasks.length >= 2 ? `<span class="day-count-dot" title="${tasks.length} ödev">${tasks.length}</span>` : "";
+        const cellTitle = tasks.length
+          ? `${formatDate(date, { dateStyle: "full" })}\n${tasks.map((t) => "• " + t.subject).join("\n")}`
+          : formatDate(date, { dateStyle: "full" });
+
+        html += `
+          <button type="button" class="${classes.join(" ")}" role="gridcell" data-date="${key}" title="${escapeHtml(cellTitle)}" aria-label="${escapeHtml(formatDate(date, { dateStyle: "full" }) + (tasks.length ? ", " + tasks.length + " ödev" : ""))}" aria-selected="${key === selectedStr}">
+            <span class="day-top-row">
+              <span class="day-number">${date.getDate()}</span>
+              ${countDot}
+            </span>
+            <span class="day-items">${labels}${more}</span>
+          </button>
+        `;
+      }
+      html += `</div>`;
+    }
+
+    grid.innerHTML = html;
+    grid.querySelectorAll(".day").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedDate = parseDate(btn.dataset.date);
+        if (selectedDate.getMonth() !== shownMonth.getMonth() || selectedDate.getFullYear() !== shownMonth.getFullYear()) {
+          shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
+        }
+        renderCalendar();
+        renderAgenda();
+      });
+    });
+  }
+
+  function buildTaskCardHtml(item) {
+    const range = item.start === item.end
+      ? formatDate(parseDate(item.start), { day: "numeric", month: "long" })
+      : `${formatDate(parseDate(item.start), { day: "numeric", month: "short" })} – ${formatDate(parseDate(item.end), { day: "numeric", month: "short" })}`;
+    const duration = formatDurationLabel(item.start, item.end);
+    const actions = isEditor() ? `
+      <div class="task-actions">
+        <button type="button" class="task-icon-btn" data-edit="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.subject)} ödevini düzenle" title="Düzenle">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M14.5 5.5 18.5 9.5M5 19l3.75-.75L19.25 7.75a1.4 1.4 0 0 0 0-2l-1-1a1.4 1.4 0 0 0-2 0L5.75 15.25 5 19Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" class="task-icon-btn delete" data-delete="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.subject)} ödevini sil" title="Sil">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4.75 7h14.5m-9.5 0V4.75h4.5V7m-7.5 0 .7 12.25h8.1L16.25 7M10 10.5v5.5m4-5.5v5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    ` : "";
+
+    return `
+      <article class="task-card" style="${subjectStyleAttr(item.subject)}">
+        <div class="task-top">
+          <div>
+            <span class="subject-pill">${escapeHtml(item.subject)}</span>
+            <div class="task-meta">${escapeHtml(item.grade)}-${escapeHtml(item.section)} sınıfı${item.updatedAt ? " • düzenlendi" : ""}</div>
+          </div>
+          ${actions}
+        </div>
+        <p class="task-description">${escapeHtml(item.description)}</p>
+        <div class="task-due">
+          <span class="task-due-left">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.75V2.5m8 1.25V2.5M8.5 10h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            ${escapeHtml(range)}
+          </span>
+          <span class="duration-tag">${escapeHtml(duration)}</span>
+        </div>
+      </article>
+    `;
+  }
+
+  function bindTaskCardActions(root) {
+    root.querySelectorAll("[data-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = homework.find((h) => h.id === btn.dataset.edit);
+        if (item) openHomeworkModal(item);
+      });
+    });
+    root.querySelectorAll("[data-delete]").forEach((btn) => {
+      btn.addEventListener("click", () => deleteHomework(btn.dataset.delete, btn));
+    });
+  }
+
+  function renderAgenda() {
+    const list = tasksOn(selectedDate);
+    $("agenda-title").textContent = formatDate(selectedDate, { weekday: "long" });
+    $("agenda-date").textContent = formatDate(selectedDate, { day: "numeric", month: "long", year: "numeric" });
+    $("task-count").textContent = String(list.length);
+    const taskList = $("task-list");
+
+    if (!list.length) {
+      taskList.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10h7m-7 4h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </div>
+          <strong>Bu gün için ödev yok</strong>
+          <span>${isEditor() ? "Aşağıdaki butonla bu güne ödev ekleyebilirsin." : "Başka bir gün seçerek kontrol edebilirsin."}</span>
+        </div>
+      `;
+      return;
+    }
+
+    taskList.innerHTML = list.map(buildTaskCardHtml).join("");
+    bindTaskCardActions(taskList);
+  }
+
+  function renderAllTasksList() {
+    const container = $("all-tasks-container");
+    if (!homework.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10h7m-7 4h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </div>
+          <strong>${escapeHtml(selectedGrade + "-" + selectedSection)} sınıfında henüz ödev yok</strong>
+          <span>Yeni ödev eklendiğinde burada listelenecek.</span>
+        </div>
+      `;
+      return;
+    }
+
+    const todayStr = dateKey(today);
+    const upcoming = homework.filter((item) => item.end >= todayStr);
+    const past = homework.filter((item) => item.end < todayStr).reverse();
+
+    let html = "";
+    if (upcoming.length) {
+      html += `
+        <div class="list-section">
+          <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">${upcoming.length}</span></h3>
+          <div class="all-tasks-grid">${upcoming.map(buildTaskCardHtml).join("")}</div>
+        </div>
+      `;
+    }
+    if (past.length) {
+      html += `
+        <div class="list-section">
+          <h3 class="list-section-title">Geçmiş Ödevler <span class="count-badge">${past.length}</span></h3>
+          <div class="all-tasks-grid">${past.map(buildTaskCardHtml).join("")}</div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+    bindTaskCardActions(container);
+  }
+
+  function renderPanel() {
+    updatePanelStats();
+    const isCalendar = panelView === "calendar";
+    $("calendar-view").hidden = !isCalendar;
+    $("list-view").hidden = isCalendar;
+    $("tab-calendar").classList.toggle("active", isCalendar);
+    $("tab-calendar").setAttribute("aria-selected", String(isCalendar));
+    $("tab-list").classList.toggle("active", !isCalendar);
+    $("tab-list").setAttribute("aria-selected", String(!isCalendar));
+
+    if (isCalendar) {
+      renderCalendar();
+      renderAgenda();
+    } else {
+      renderAllTasksList();
+    }
+  }
+
+  /* ==================== MODAL YÖNETİMİ ==================== */
+  function showModalContainer(mode, { title, subtitle = "", wide = false } = {}) {
+    modalDialog.classList.toggle("wide", wide);
+    modalTitle.textContent = title;
+    modalSubtitle.textContent = subtitle;
+    modalSubtitle.hidden = !subtitle;
+
+    homeworkForm.hidden = mode !== "homework";
+    loginView.hidden = mode !== "login";
+    adminView.hidden = mode !== "admin";
+
+    if (mode !== "admin") unsubscribeAdminListeners();
+
+    if (!backdrop.classList.contains("open")) {
+      lastTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      backdrop.classList.add("open");
+      backdrop.setAttribute("aria-hidden", "false");
+    }
+  }
+
+  function closeModal() {
+    if (!backdrop.classList.contains("open")) return;
+    backdrop.classList.remove("open");
+    backdrop.setAttribute("aria-hidden", "true");
+    pendingAfterLogin = null;
+    editingHomeworkId = null;
+    unsubscribeAdminListeners();
+    if (lastTriggerEl && document.body.contains(lastTriggerEl) && !lastTriggerEl.closest("[hidden]")) {
+      lastTriggerEl.focus();
+    }
+  }
+
+  function trapFocus(event) {
+    if (event.key !== "Tab" || !backdrop.classList.contains("open")) return;
+    const focusables = Array.from(
+      modalDialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')
+    ).filter((el) => el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  /* ==================== KOLAY TARİH SEÇİMİ ==================== */
+  function syncDateControls() {
+    const startVal = homeworkStart.value;
+    const isSingle = singleDayToggle.checked;
+
+    homeworkEndWrap.hidden = isSingle;
+    dateRangeFields.classList.toggle("single", isSingle);
+    homeworkStartLabel.textContent = isSingle ? "Teslim günü" : "Başlangıç günü";
+
+    if (startVal) {
+      homeworkEnd.min = startVal;
+      if (isSingle || !homeworkEnd.value || homeworkEnd.value < startVal) {
+        homeworkEnd.value = startVal;
+      }
+    } else {
+      homeworkEnd.min = "";
+    }
+
+    const endVal = isSingle ? startVal : homeworkEnd.value;
+    dateDurationPill.textContent = formatDurationLabel(startVal, endVal);
+  }
+
+  function applyQuickDate(kind) {
+    let targetStart = new Date(today);
+    let targetEnd = new Date(today);
+    let makeSingle = true;
+
+    if (kind === "tomorrow") {
+      targetStart = addDays(today, 1);
+      targetEnd = targetStart;
+    } else if (kind === "friday") {
+      const day = today.getDay(); // 0 Paz .. 5 Cum
+      const diff = (5 - day + 7) % 7;
+      targetStart = addDays(today, diff);
+      targetEnd = targetStart;
+    } else if (kind === "monday") {
+      const day = today.getDay();
+      const diff = (1 - day + 7) % 7;
+      targetStart = addDays(today, diff);
+      targetEnd = targetStart;
+    } else if (kind === "plus7") {
+      targetStart = isValidDate(homeworkStart.value) ? parseDate(homeworkStart.value) : new Date(today);
+      targetEnd = addDays(targetStart, 6);
+      makeSingle = false;
+    }
+
+    singleDayToggle.checked = makeSingle;
+    homeworkStart.value = dateKey(targetStart);
+    homeworkEnd.min = homeworkStart.value;
+    homeworkEnd.value = dateKey(targetEnd);
+    syncDateControls();
+  }
+
+  /* ==================== ÖDEV EKLEME / DÜZENLEME ==================== */
+  function openHomeworkModal(editItem = null) {
+    editingHomeworkId = editItem ? editItem.id : null;
+    setError(formError, "");
+
+    if (editItem) {
+      showModalContainer("homework", {
+        title: "Ödevi düzenle",
+        subtitle: `${editItem.grade}-${editItem.section} sınıfı kaydı güncelleniyor`
+      });
+      homeworkGrade.value = editItem.grade;
+      homeworkSection.value = editItem.section;
+      homeworkSubject.value = editItem.subject;
+      homeworkDescription.value = editItem.description;
+      homeworkStart.value = editItem.start;
+      homeworkEnd.min = editItem.start;
+      homeworkEnd.value = editItem.end;
+      singleDayToggle.checked = editItem.start === editItem.end;
+      keepOpenRow.hidden = true;
+      homeworkSubmit.textContent = "Değişiklikleri kaydet";
+    } else {
+      showModalContainer("homework", {
+        title: "Yeni ödev ekle",
+        subtitle: currentScreen === "panel"
+          ? `Varsayılan olarak ${selectedGrade}-${selectedSection} sınıfı seçili`
+          : "İstediğin sınıf ve şubeyi aşağıdan seçebilirsin"
+      });
+      homeworkGrade.value = selectedGrade;
+      homeworkSection.value = selectedSection;
+      homeworkSubject.value = "";
+      homeworkDescription.value = "";
+      const defaultKey = currentScreen === "panel" ? dateKey(selectedDate) : dateKey(today);
+      homeworkStart.value = defaultKey;
+      homeworkEnd.min = defaultKey;
+      homeworkEnd.value = defaultKey;
+      singleDayToggle.checked = true;
+      keepOpenRow.hidden = false;
+      homeworkSubmit.textContent = "Ödevi kaydet";
+    }
+
+    syncDateControls();
+    homeworkSubject.focus();
+  }
+
+  function requestHomeworkEntry() {
+    if (!authReady) {
+      showToast("Giriş durumu kontrol ediliyor, lütfen bekle.");
+      return;
+    }
+    if (isEditor()) {
+      openHomeworkModal();
+    } else {
+      openLoginModal("homework");
+    }
+  }
+
+  async function deleteHomework(id, buttonEl) {
+    const item = homework.find((h) => h.id === id);
+    if (!isEditor() || !item) return;
+    if (!window.confirm(`"${item.subject}" ödevi (${item.grade}-${item.section}) silinsin mi?`)) return;
+
+    if (buttonEl) buttonEl.disabled = true;
+    try {
+      await deleteDoc(doc(db, "homework", id));
+      showToast("Ödev silindi.");
+    } catch (error) {
+      console.error("Ödev silinemedi.", error);
+      showToast("Ödev silinemedi. Yetkini kontrol et.");
+      if (buttonEl) buttonEl.disabled = false;
+    }
+  }
+
+  /* ==================== KİMLİK DOĞRULAMA & DAVET KABULÜ ==================== */
+  function openLoginModal(afterAction = null) {
+    pendingAfterLogin = afterAction;
+    setError(loginError, "");
+    setError(loginInfo, "");
+    showModalContainer("login", {
+      title: "Editör / Yönetici girişi",
+      subtitle: "Ödev eklemek ve düzenlemek için yetkili hesabınla giriş yap."
+    });
+    googleLoginBtn.focus();
+  }
+
+  async function resolveEditorRole(user) {
+    const editorRef = doc(db, "editors", user.uid);
+    const editorSnap = await getDoc(editorRef);
+    if (editorSnap.exists()) {
+      const data = editorSnap.data() || {};
+      return { role: data.role === "admin" ? "admin" : "editor", claimedInvite: false };
+    }
+
+    const email = normalizeEmail(user.email);
+    if (!email) {
+      return { role: null, reason: "no-email" };
+    }
+
+    if (!user.emailVerified) {
+      return { role: null, reason: "unverified" };
+    }
+
+    // Doğrulanmış e-posta için bekleyen davet var mı kontrol et
+    const inviteRef = doc(db, "editorInvites", email);
+    const inviteSnap = await getDoc(inviteRef);
+    if (!inviteSnap.exists()) {
+      return { role: null, reason: "not-invited" };
+    }
+
+    const inviteData = inviteSnap.data() || {};
+    const assignedRole = inviteData.role === "admin" ? "admin" : "editor";
+    const editorPayload = {
+      email,
+      role: assignedRole,
+      joinedAt: serverTimestamp()
+    };
+    if (user.displayName) editorPayload.displayName = String(user.displayName).slice(0, 100);
+    if (typeof inviteData.note === "string" && inviteData.note.trim()) {
+      editorPayload.note = inviteData.note.trim().slice(0, 80);
+    }
+    if (typeof inviteData.invitedBy === "string") {
+      editorPayload.invitedBy = inviteData.invitedBy;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(editorRef, editorPayload);
+    batch.delete(inviteRef);
+    await batch.commit();
+
+    return { role: assignedRole, claimedInvite: true };
+  }
+
+  async function handleInteractiveSignIn(signInFn) {
+    setError(loginError, "");
+    setError(loginInfo, "");
+    googleLoginBtn.disabled = true;
+    loginSubmit.disabled = true;
+    manualAuthFlow = true;
+
+    try {
+      const credentials = await signInFn();
+      const result = await resolveEditorRole(credentials.user);
+
+      if (!result.role) {
+        await signOut(auth);
+        currentUser = null;
+        userRole = null;
+        authReady = true;
+        updateAuthUI();
+
+        if (result.reason === "unverified") {
+          setError(loginError, "E-posta adresin doğrulanmamış. Google ile giriş yap veya yöneticiden UID ile eklemesini iste.");
+        } else {
+          setError(loginError, "Bu hesap için ödev girme izni yok. Yöneticiden e-postanı editör olarak eklemesini iste.");
+        }
+        return;
+      }
+
+      currentUser = credentials.user;
+      userRole = result.role;
+      authReady = true;
+      loginForm.reset();
+      updateAuthUI();
+
+      const nextAction = pendingAfterLogin;
+      pendingAfterLogin = null;
+
+      if (result.claimedInvite) {
+        showToast(`Davetin onaylandı! (${userRole === "admin" ? "Yönetici" : "Editör"})`);
+      } else {
+        showToast(`Hoş geldin (${userRole === "admin" ? "Yönetici" : "Editör"}).`);
+      }
+
+      if (nextAction === "admin" && isAdmin()) {
+        openAdminModal();
+      } else if (nextAction === "homework") {
+        openHomeworkModal();
+      } else {
+        closeModal();
+      }
+    } catch (error) {
+      console.error("Giriş başarısız.", error);
+      if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") {
+        setError(loginInfo, "Giriş penceresi kapatıldı.");
+      } else if (error.code === "auth/popup-blocked") {
+        setError(loginError, "Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.");
+      } else if (error.code === "auth/operation-not-allowed") {
+        setError(loginError, "Bu giriş yöntemi Firebase Console'da henüz etkinleştirilmemiş.");
+      } else if (error.code === "auth/unauthorized-domain") {
+        setError(loginError, "Bu alan adı Firebase Authentication yetkili domain listesinde değil.");
+      } else if (["auth/invalid-credential", "auth/user-not-found", "auth/wrong-password"].includes(error.code)) {
+        setError(loginError, "E-posta veya şifre hatalı.");
+      } else if (error.code === "permission-denied") {
+        setError(loginError, "Yetki bilgileri okunamadı. Güncel Firestore kurallarının yayında olduğundan emin ol.");
+      } else {
+        setError(loginError, "Giriş yapılamadı. Bağlantını ve Firebase ayarlarını kontrol et.");
+      }
+    } finally {
+      manualAuthFlow = false;
+      googleLoginBtn.disabled = false;
+      loginSubmit.disabled = false;
+    }
+  }
+
+  /* ==================== YÖNETİCİ PANELİ ==================== */
+  function unsubscribeAdminListeners() {
+    if (adminEditorsUnsub) {
+      adminEditorsUnsub();
+      adminEditorsUnsub = null;
+    }
+    if (adminInvitesUnsub) {
+      adminInvitesUnsub();
+      adminInvitesUnsub = null;
+    }
+  }
+
+  function openAdminModal() {
+    if (!isAdmin()) {
+      showToast("Bu bölüm sadece yöneticiler içindir.");
+      return;
+    }
+    setError(adminError, "");
+    showModalContainer("admin", {
+      title: "Editör Yönetimi",
+      subtitle: "Editör veya yönetici ekle, yetki seviyelerini düzenle.",
+      wide: true
+    });
+    switchAdminTab(adminTab);
+    subscribeAdminLists();
+    inviteEmail.focus();
+  }
+
+  function switchAdminTab(tab) {
+    adminTab = tab;
+    const showEditors = tab === "editors";
+    adminTabEditors.classList.toggle("active", showEditors);
+    adminTabEditors.setAttribute("aria-selected", String(showEditors));
+    adminTabInvites.classList.toggle("active", !showEditors);
+    adminTabInvites.setAttribute("aria-selected", String(!showEditors));
+    adminEditorsList.hidden = !showEditors;
+    adminInvitesList.hidden = showEditors;
+  }
+
+  function subscribeAdminLists() {
+    unsubscribeAdminListeners();
+    adminEditorsUnsub = onSnapshot(collection(db, "editors"), (snapshot) => {
+      adminEditors = snapshot.docs
+        .map((snap) => ({ id: snap.id, ...snap.data() }))
+        .sort((a, b) => {
+          const roleOrder = (r) => (r === "admin" ? 0 : 1);
+          if (roleOrder(a.role) !== roleOrder(b.role)) return roleOrder(a.role) - roleOrder(b.role);
+          return String(a.email || a.id).localeCompare(String(b.email || b.id), "tr-TR");
+        });
+      renderAdminLists();
+    }, (error) => {
+      console.error("Editör listesi okunamadı.", error);
+      setError(adminError, "Editör listesi yüklenemedi. Firestore kurallarını kontrol et.");
+    });
+
+    adminInvitesUnsub = onSnapshot(collection(db, "editorInvites"), (snapshot) => {
+      adminInvites = snapshot.docs
+        .map((snap) => ({ id: snap.id, ...snap.data() }))
+        .sort((a, b) => String(a.email || a.id).localeCompare(String(b.email || b.id), "tr-TR"));
+      renderAdminLists();
+    }, (error) => {
+      console.error("Davet listesi okunamadı.", error);
+      setError(adminError, "Bekleyen davetler yüklenemedi.");
+    });
+  }
+
+  function renderAdminLists() {
+    adminTabEditors.textContent = `Aktif Editörler (${adminEditors.length})`;
+    adminTabInvites.textContent = `Bekleyen Davetler (${adminInvites.length})`;
+
+    if (!adminEditors.length) {
+      adminEditorsList.innerHTML = `<div class="empty-state"><strong>Kayıtlı editör yok</strong></div>`;
+    } else {
+      adminEditorsList.innerHTML = adminEditors.map((member) => {
+        const isSelf = currentUser && member.id === currentUser.uid;
+        const role = member.role === "admin" ? "admin" : "editor";
+        const label = member.email || member.displayName || `UID: ${member.id}`;
+        const subParts = [];
+        if (member.displayName && member.email) subParts.push(member.displayName);
+        if (member.note) subParts.push(member.note);
+        if (!member.email) subParts.push(`UID: ${member.id}`);
+
+        const controls = isSelf
+          ? `<span class="self-tag">Sen (${role === "admin" ? "Yönetici" : "Editör"})</span>`
+          : `
+            <select data-change-editor-role="${escapeHtml(member.id)}" aria-label="${escapeHtml(label)} yetki seviyesi">
+              <option value="editor"${role === "editor" ? " selected" : ""}>Editör</option>
+              <option value="admin"${role === "admin" ? " selected" : ""}>Yönetici</option>
+            </select>
+            <button type="button" class="danger-btn" data-remove-editor="${escapeHtml(member.id)}">Kaldır</button>
+          `;
+
+        return `
+          <div class="member-row">
+            <div class="member-info">
+              <div class="member-email">${escapeHtml(label)}</div>
+              ${subParts.length ? `<div class="member-sub">${escapeHtml(subParts.join(" • "))}</div>` : ""}
+            </div>
+            <div class="member-controls">${controls}</div>
+          </div>
+        `;
+      }).join("");
+
+      adminEditorsList.querySelectorAll("[data-change-editor-role]").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          const uid = sel.dataset.changeEditorRole;
+          const nextRole = sel.value === "admin" ? "admin" : "editor";
+          sel.disabled = true;
+          try {
+            await updateDoc(doc(db, "editors", uid), { role: nextRole });
+            showToast("Yetki seviyesi güncellendi.");
+          } catch (error) {
+            console.error("Rol güncellenemedi.", error);
+            setError(adminError, "Yetki seviyesi güncellenemedi.");
+            renderAdminLists();
+          } finally {
+            sel.disabled = false;
+          }
+        });
+      });
+
+      adminEditorsList.querySelectorAll("[data-remove-editor]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const uid = btn.dataset.removeEditor;
+          const target = adminEditors.find((m) => m.id === uid);
+          const name = target ? (target.email || target.displayName || uid) : uid;
+          if (!window.confirm(`${name} editör listesinden kaldırılsın mı?`)) return;
+          btn.disabled = true;
+          try {
+            await deleteDoc(doc(db, "editors", uid));
+            showToast("Editör kaldırıldı.");
+          } catch (error) {
+            console.error("Editör kaldırılamadı.", error);
+            setError(adminError, "Editör kaldırılamadı.");
+            btn.disabled = false;
+          }
+        });
+      });
+    }
+
+    if (!adminInvites.length) {
+      adminInvitesList.innerHTML = `<div class="empty-state"><strong>Bekleyen davet yok</strong><span>Yukarıdaki formdan e-posta ile yeni editör davet edebilirsin.</span></div>`;
+    } else {
+      adminInvitesList.innerHTML = adminInvites.map((invite) => {
+        const role = invite.role === "admin" ? "admin" : "editor";
+        return `
+          <div class="member-row">
+            <div class="member-info">
+              <div class="member-email">${escapeHtml(invite.email || invite.id)}</div>
+              <div class="member-sub">${invite.note ? escapeHtml(invite.note) + " • " : ""}Giriş bekleniyor</div>
+            </div>
+            <div class="member-controls">
+              <select data-change-invite-role="${escapeHtml(invite.id)}" aria-label="${escapeHtml(invite.email || invite.id)} davet yetkisi">
+                <option value="editor"${role === "editor" ? " selected" : ""}>Editör</option>
+                <option value="admin"${role === "admin" ? " selected" : ""}>Yönetici</option>
+              </select>
+              <button type="button" class="danger-btn" data-remove-invite="${escapeHtml(invite.id)}">İptal</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      adminInvitesList.querySelectorAll("[data-change-invite-role]").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          const id = sel.dataset.changeInviteRole;
+          const existing = adminInvites.find((inv) => inv.id === id);
+          if (!existing || !currentUser) return;
+          const nextRole = sel.value === "admin" ? "admin" : "editor";
+          sel.disabled = true;
+          try {
+            const payload = {
+              email: id,
+              role: nextRole,
+              invitedBy: currentUser.uid,
+              createdAt: serverTimestamp()
+            };
+            if (existing.note) payload.note = existing.note;
+            await setDoc(doc(db, "editorInvites", id), payload);
+            showToast("Davet seviyesi güncellendi.");
+          } catch (error) {
+            console.error("Davet güncellenemedi.", error);
+            setError(adminError, "Davet güncellenemedi.");
+            renderAdminLists();
+          } finally {
+            sel.disabled = false;
+          }
+        });
+      });
+
+      adminInvitesList.querySelectorAll("[data-remove-invite]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.dataset.removeInvite;
+          if (!window.confirm(`${id} daveti iptal edilsin mi?`)) return;
+          btn.disabled = true;
+          try {
+            await deleteDoc(doc(db, "editorInvites", id));
+            showToast("Davet iptal edildi.");
+          } catch (error) {
+            console.error("Davet silinemedi.", error);
+            setError(adminError, "Davet iptal edilemedi.");
+            btn.disabled = false;
+          }
+        });
+      });
+    }
+  }
+
+  /* ==================== OLAY BAĞLANTILARI ==================== */
+  function bindEvents() {
+    $("brand-home").addEventListener("click", () => navigateTo("#"));
+    homeLinkBtn.addEventListener("click", () => navigateTo("#"));
+    navClassesBtn.addEventListener("click", () => navigateTo("#siniflar"));
+    $("switch-class-btn").addEventListener("click", () => navigateTo("#siniflar"));
+    $("view-homework").addEventListener("click", () => navigateTo("#siniflar"));
+    $("enter-homework").addEventListener("click", requestHomeworkEntry);
+    $("open-modal").addEventListener("click", requestHomeworkEntry);
+    $("agenda-add-btn").addEventListener("click", () => openHomeworkModal());
+    openAdminBtn.addEventListener("click", openAdminModal);
+
+    classGradeSelect.addEventListener("change", () => {
+      const grade = classGradeSelect.value;
+      classSectionSelect.replaceChildren(new Option("Şube seç", ""));
+      classSectionSelect.disabled = !grades.includes(grade);
+      if (!classSectionSelect.disabled) {
+        sections.forEach((section) => {
+          classSectionSelect.add(new Option(section + " Şubesi", section));
+        });
+      }
+      updateClassPicker();
+    });
+    classSectionSelect.addEventListener("change", updateClassPicker);
+    classPickerForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!classPickerForm.reportValidity()) return;
+
+      const grade = classGradeSelect.value;
+      const section = classSectionSelect.value;
+      if (grades.includes(grade) && sections.includes(section)) {
+        navigateTo(`#sinif/${grade}-${section}`);
+      }
+    });
+
+    $("copy-class-link").addEventListener("click", async () => {
+      const url = `${window.location.origin}${window.location.pathname}#sinif/${selectedGrade}-${selectedSection}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast(`${selectedGrade}-${selectedSection} panel bağlantısı kopyalandı.`);
+      } catch {
+        window.prompt("Bağlantıyı kopyala:", url);
+      }
+    });
+
+    $("tab-calendar").addEventListener("click", () => {
+      panelView = "calendar";
+      renderPanel();
+    });
+    $("tab-list").addEventListener("click", () => {
+      panelView = "list";
+      renderPanel();
+    });
+
+    $("prev-month").addEventListener("click", () => {
+      shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() - 1, 1);
+      renderCalendar();
+    });
+    $("next-month").addEventListener("click", () => {
+      shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() + 1, 1);
+      renderCalendar();
+    });
+    $("today-btn").addEventListener("click", () => {
+      selectedDate = new Date(today);
+      shownMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+      renderPanel();
+    });
+
+    // Modal kontrolleri
+    $("close-modal").addEventListener("click", closeModal);
+    $("cancel-modal").addEventListener("click", closeModal);
+    $("cancel-login").addEventListener("click", closeModal);
+    $("close-admin-btn").addEventListener("click", closeModal);
+    backdrop.addEventListener("click", (event) => {
+      if (event.target === backdrop) closeModal();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && backdrop.classList.contains("open")) closeModal();
+      trapFocus(event);
+    });
+
+    // Tarih yardımcıları
+    singleDayToggle.addEventListener("change", syncDateControls);
+    homeworkStart.addEventListener("change", syncDateControls);
+    homeworkEnd.addEventListener("change", syncDateControls);
+    document.querySelectorAll("[data-quick-date]").forEach((btn) => {
+      btn.addEventListener("click", () => applyQuickDate(btn.dataset.quickDate));
+    });
+
+    // Çıkış
+    signOutBtn.addEventListener("click", async () => {
+      try {
+        await signOut(auth);
+        showToast("Çıkış yapıldı.");
+      } catch (error) {
+        console.error("Çıkış yapılamadı.", error);
+        showToast("Çıkış yapılamadı. Tekrar dene.");
+      }
+    });
+
+    // Google ve E-posta/Şifre girişi
+    googleLoginBtn.addEventListener("click", () => {
+      handleInteractiveSignIn(() => signInWithPopup(auth, googleProvider));
+    });
+    loginForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const email = loginEmail.value.trim();
+      const password = loginPassword.value;
+      handleInteractiveSignIn(() => signInWithEmailAndPassword(auth, email, password));
+    });
+
+    // Ödev kaydetme / güncelleme
+    homeworkForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      setError(formError, "");
+
+      const grade = homeworkGrade.value;
+      const section = homeworkSection.value.toLocaleUpperCase("tr-TR");
+      const subject = homeworkSubject.value.trim();
+      const description = homeworkDescription.value.trim();
+      const start = homeworkStart.value;
+      const end = singleDayToggle.checked ? start : homeworkEnd.value;
+
+      if (!grades.includes(grade) || !sections.includes(section) || !subject || !description) {
+        setError(formError, "Lütfen tüm alanları eksiksiz doldur.");
+        return;
+      }
+      if (!isValidDate(start) || !isValidDate(end) || end < start) {
+        setError(formError, "Son teslim tarihi başlangıç tarihinden önce olamaz.");
+        return;
+      }
+      if (!currentUser || !isEditor()) {
+        setError(formError, "Ödev kaydetmek için editör hesabıyla giriş yap.");
+        return;
+      }
+
+      homeworkSubmit.disabled = true;
+      try {
+        if (editingHomeworkId) {
+          await updateDoc(doc(db, "homework", editingHomeworkId), {
+            grade,
+            section,
+            subject,
+            description,
+            start,
+            end,
+            updatedBy: currentUser.uid,
+            updatedAt: serverTimestamp()
+          });
+          showToast("Ödev güncellendi.");
+          editingHomeworkId = null;
+          closeModal();
+        } else {
+          await addDoc(collection(db, "homework"), {
+            grade,
+            section,
+            subject,
+            description,
+            start,
+            end,
+            createdBy: currentUser.uid,
+            createdAt: serverTimestamp()
+          });
+          selectedDate = parseDate(start);
+          shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
+
+          if (keepModalOpen.checked) {
+            homeworkSubject.value = "";
+            homeworkDescription.value = "";
+            homeworkSubject.focus();
+            showToast(`${grade}-${section} ödevi eklendi. Sıradakini yazabilirsin.`);
+          } else {
+            showToast(`${grade}-${section} ödevi eklendi.`);
+            closeModal();
+          }
+        }
+
+        if (currentScreen !== "panel" || selectedGrade !== grade || selectedSection !== section) {
+          navigateTo(`#sinif/${grade}-${section}`);
+        } else {
+          renderPanel();
+        }
+      } catch (error) {
+        console.error("Ödev kaydedilemedi.", error);
+        setError(formError, "Kaydedilemedi. Editör yetkini ve Firestore kurallarını kontrol et.");
+      } finally {
+        homeworkSubmit.disabled = false;
+      }
+    });
+
+    // Yönetici paneli sekmeleri & davet formu
+    adminTabEditors.addEventListener("click", () => switchAdminTab("editors"));
+    adminTabInvites.addEventListener("click", () => switchAdminTab("invites"));
+
+    inviteForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      setError(adminError, "");
+      if (!currentUser || !isAdmin()) return;
+
+      const email = normalizeEmail(inviteEmail.value);
+      const role = inviteRole.value === "admin" ? "admin" : "editor";
+      const note = inviteNote.value.trim().slice(0, 80);
+
+      if (!isValidEmail(email)) {
+        setError(adminError, "Geçerli bir e-posta adresi gir.");
+        return;
+      }
+      if (adminEditors.some((m) => normalizeEmail(m.email) === email)) {
+        setError(adminError, "Bu e-posta zaten aktif editör listesinde.");
+        return;
+      }
+
+      inviteSubmit.disabled = true;
+      try {
+        const payload = {
+          email,
+          role,
+          invitedBy: currentUser.uid,
+          createdAt: serverTimestamp()
+        };
+        if (note) payload.note = note;
+        await setDoc(doc(db, "editorInvites", email), payload);
+        inviteForm.reset();
+        switchAdminTab("invites");
+        showToast(`${email} için davet oluşturuldu.`);
+      } catch (error) {
+        console.error("Davet oluşturulamadı.", error);
+        setError(adminError, "Davet oluşturulamadı. Yönetici yetkini kontrol et.");
+      } finally {
+        inviteSubmit.disabled = false;
+      }
+    });
+
+    window.addEventListener("hashchange", applyRouteFromHash);
+  }
+
+  /* ==================== BAŞLATMA ==================== */
+  populateHomeworkSelects();
+  populateClassPicker();
+  bindEvents();
+  applyRouteFromHash();
+
+  onAuthStateChanged(auth, async (user) => {
+    if (manualAuthFlow) return;
+    currentUser = user;
+    userRole = null;
+
+    if (!user) {
+      authReady = true;
+      updateAuthUI();
+      return;
+    }
+
+    try {
+      const result = await resolveEditorRole(user);
+      if (!currentUser || currentUser.uid !== user.uid) return;
+      userRole = result.role;
+      if (result.claimedInvite) {
+        showToast(`Editör davetin onaylandı (${userRole === "admin" ? "Yönetici" : "Editör"}).`);
+      }
+    } catch (error) {
+      console.error("Yetki durumu kontrol edilemedi.", error);
+      setServiceNotice("Yetki durumu kontrol edilemedi. Firestore kurallarını kontrol et.");
+    }
+
+    authReady = true;
+    updateAuthUI();
+  });
+}());

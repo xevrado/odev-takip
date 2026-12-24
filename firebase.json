@@ -8,6 +8,7 @@
       "firebase.json",
       "firestore.rules",
       ".firebaserc",
+      "*.md",
       "**/.*",
       "**/node_modules/**"
     ],
