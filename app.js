@@ -3,10 +3,12 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gst
 import {
   getAuth,
   GoogleAuthProvider,
+  linkWithPopup,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signOut
+  signOut,
+  unlink
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
   addDoc,
@@ -87,6 +89,7 @@ import {
   let userRole = null; // null | "editor" | "admin"
   let authReady = false;
   let manualAuthFlow = false;
+  let pendingGoogleLinkEmail = null;
 
   let editingHomeworkId = null;
   let pendingAfterLogin = null; // "homework" | "admin" | null
@@ -110,6 +113,7 @@ import {
   const classSectionSelect = $("class-section-select");
   const classPanelScreen = $("class-panel-screen");
   const navClassesBtn = $("nav-classes");
+  const signInBtn = $("sign-in");
   const homeLinkBtn = $("home-link");
   const signOutBtn = $("sign-out");
   const openAdminBtn = $("open-admin");
@@ -142,6 +146,7 @@ import {
   const loginView = $("login-view");
   const loginForm = $("login-form");
   const googleLoginBtn = $("google-login-btn");
+  const googleLoginLabel = $("google-login-label");
   const loginEmail = $("login-email");
   const loginPassword = $("login-password");
   const loginError = $("login-error");
@@ -288,6 +293,7 @@ import {
 
   function updateAuthUI() {
     const signedIn = Boolean(currentUser);
+    signInBtn.hidden = signedIn;
     signOutBtn.hidden = !signedIn;
     openAdminBtn.hidden = !isAdmin();
     userPill.hidden = !signedIn;
@@ -699,6 +705,7 @@ import {
     backdrop.classList.remove("open");
     backdrop.setAttribute("aria-hidden", "true");
     pendingAfterLogin = null;
+    resetGoogleLinkState();
     editingHomeworkId = null;
     unsubscribeAdminListeners();
     if (lastTriggerEl && document.body.contains(lastTriggerEl) && !lastTriggerEl.closest("[hidden]")) {
@@ -860,6 +867,12 @@ import {
     googleLoginBtn.focus();
   }
 
+  function resetGoogleLinkState() {
+    pendingGoogleLinkEmail = null;
+    googleLoginBtn.hidden = false;
+    googleLoginLabel.textContent = "Google ile giriş yap";
+  }
+
   async function resolveEditorRole(user) {
     const editorRef = doc(db, "editors", user.uid);
     const editorSnap = await getDoc(editorRef);
@@ -916,6 +929,16 @@ import {
 
     try {
       const credentials = await signInFn();
+      if (pendingGoogleLinkEmail && normalizeEmail(credentials.user.email) !== pendingGoogleLinkEmail) {
+        await signOut(auth);
+        currentUser = null;
+        userRole = null;
+        authReady = true;
+        updateAuthUI();
+        setError(loginError, `Google ile kullandığın e-posta (${pendingGoogleLinkEmail}) ile giriş yapmalısın.`);
+        return;
+      }
+
       const result = await resolveEditorRole(credentials.user);
 
       if (!result.role) {
@@ -939,15 +962,21 @@ import {
       loginForm.reset();
       updateAuthUI();
 
-      const nextAction = pendingAfterLogin;
-      pendingAfterLogin = null;
-
       if (result.claimedInvite) {
         showToast(`Davetin onaylandı! (${userRole === "admin" ? "Yönetici" : "Editör"})`);
       } else {
         showToast(`Hoş geldin (${userRole === "admin" ? "Yönetici" : "Editör"}).`);
       }
 
+      if (pendingGoogleLinkEmail) {
+        googleLoginLabel.textContent = "Google hesabını bağla";
+        googleLoginBtn.hidden = false;
+        setError(loginInfo, "Mevcut hesabına giriş yaptın. Bağlamak için aynı Google hesabıyla düğmeye tıkla.");
+        return;
+      }
+
+      const nextAction = pendingAfterLogin;
+      pendingAfterLogin = null;
       if (nextAction === "admin" && isAdmin()) {
         openAdminModal();
       } else if (nextAction === "homework") {
@@ -959,6 +988,15 @@ import {
       console.error("Giriş başarısız.", error);
       if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") {
         setError(loginInfo, "Giriş penceresi kapatıldı.");
+      } else if (error.code === "auth/account-exists-with-different-credential") {
+        const email = error.customData && error.customData.email;
+        if (typeof email === "string" && normalizeEmail(email)) {
+          pendingGoogleLinkEmail = normalizeEmail(email);
+          googleLoginBtn.hidden = true;
+          setError(loginInfo, `${email} zaten e-posta/şifre hesabına bağlı. Önce aynı e-posta ve şifreyle giriş yap.`);
+        } else {
+          setError(loginError, "Bu Google e-postası başka bir giriş yöntemiyle kayıtlı. Mevcut hesabınla giriş yapman gerekiyor.");
+        }
       } else if (error.code === "auth/popup-blocked") {
         setError(loginError, "Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.");
       } else if (error.code === "auth/operation-not-allowed") {
@@ -976,6 +1014,81 @@ import {
       manualAuthFlow = false;
       googleLoginBtn.disabled = false;
       loginSubmit.disabled = false;
+    }
+  }
+
+  async function handleGoogleAccountLink() {
+    if (!currentUser || !pendingGoogleLinkEmail) return;
+    if (normalizeEmail(currentUser.email) !== pendingGoogleLinkEmail) {
+      setError(loginError, "Önce aynı e-posta/şifre hesabıyla giriş yap.");
+      return;
+    }
+
+    setError(loginError, "");
+    setError(loginInfo, "");
+    googleLoginBtn.disabled = true;
+    manualAuthFlow = true;
+
+    const expectedEmail = pendingGoogleLinkEmail;
+    try {
+      const result = await linkWithPopup(currentUser, googleProvider);
+      const googleAccount = result.user.providerData.find((provider) => provider.providerId === "google.com");
+      if (!googleAccount || normalizeEmail(googleAccount.email) !== expectedEmail) {
+        try {
+          const unlinked = await unlink(result.user, "google.com");
+          currentUser = unlinked.user;
+        } catch (error) {
+          console.error("Yanlış Google hesabının bağlantısı kaldırılamadı.", error);
+          setError(loginError, "Seçilen Google hesabı beklenen hesap değil ve bağlantısı kaldırılamadı. Yönetici desteği al.");
+          return;
+        }
+        setError(loginError, `Lütfen ${expectedEmail} adresine ait Google hesabını seç.`);
+        return;
+      }
+
+      currentUser = result.user;
+      const roleResult = await resolveEditorRole(currentUser);
+      if (!roleResult.role) {
+        await signOut(auth);
+        currentUser = null;
+        userRole = null;
+        authReady = true;
+        updateAuthUI();
+        setError(loginError, "Hesap yetkisi doğrulanamadı. Yöneticiden destek al.");
+        return;
+      }
+
+      userRole = roleResult.role;
+      authReady = true;
+      updateAuthUI();
+      resetGoogleLinkState();
+      showToast("Google hesabı mevcut hesabına bağlandı.");
+
+      const nextAction = pendingAfterLogin;
+      pendingAfterLogin = null;
+      if (nextAction === "admin" && isAdmin()) {
+        openAdminModal();
+      } else if (nextAction === "homework") {
+        openHomeworkModal();
+      } else {
+        closeModal();
+      }
+    } catch (error) {
+      console.error("Google hesabı bağlanamadı.", error);
+      if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") {
+        setError(loginInfo, "Google penceresi kapatıldı. Bağlamak için tekrar deneyebilirsin.");
+      } else if (error.code === "auth/popup-blocked") {
+        setError(loginError, "Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.");
+      } else if (error.code === "auth/operation-not-allowed") {
+        setError(loginError, "Google sağlayıcısı Firebase Console'da etkin değil.");
+      } else if (error.code === "auth/credential-already-in-use" || error.code === "auth/provider-already-linked") {
+        setError(loginError, "Bu Google hesabı başka bir hesaba bağlı. Yönetici desteği al.");
+      } else {
+        setError(loginError, "Google hesabı bağlanamadı. Bağlantını ve Firebase ayarlarını kontrol et.");
+      }
+    } finally {
+      manualAuthFlow = false;
+      googleLoginBtn.disabled = false;
     }
   }
 
@@ -1197,6 +1310,7 @@ import {
     $("open-modal").addEventListener("click", requestHomeworkEntry);
     $("agenda-add-btn").addEventListener("click", () => openHomeworkModal());
     openAdminBtn.addEventListener("click", openAdminModal);
+    signInBtn.addEventListener("click", () => openLoginModal());
 
     classGradeSelect.addEventListener("change", () => {
       const grade = classGradeSelect.value;
@@ -1288,7 +1402,11 @@ import {
 
     // Google ve E-posta/Şifre girişi
     googleLoginBtn.addEventListener("click", () => {
-      handleInteractiveSignIn(() => signInWithPopup(auth, googleProvider));
+      if (pendingGoogleLinkEmail) {
+        handleGoogleAccountLink();
+      } else {
+        handleInteractiveSignIn(() => signInWithPopup(auth, googleProvider));
+      }
     });
     loginForm.addEventListener("submit", (event) => {
       event.preventDefault();
