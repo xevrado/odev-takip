@@ -129,7 +129,6 @@ import {
   const classPanelScreen = $("class-panel-screen");
   const navClassesBtn = $("nav-classes");
   const signInBtn = $("sign-in");
-  const homeLinkBtn = $("home-link");
   const signOutBtn = $("sign-out");
   const openAdminBtn = $("open-admin");
   const userPill = $("user-pill");
@@ -440,7 +439,6 @@ import {
   }
 
   function updateNavButtons() {
-    homeLinkBtn.hidden = currentScreen === "welcome";
     navClassesBtn.hidden = currentScreen !== "panel";
   }
 
@@ -543,15 +541,24 @@ import {
   }
 
   /* ==================== SINIF PANELİ RENDER ==================== */
+  function visibleHomework() {
+    const todayStr = dateKey(today);
+    return homework.filter((item) => item.end >= todayStr);
+  }
+
   function tasksOn(date) {
     const key = dateKey(date);
-    return homework.filter((item) => item.start <= key && item.end >= key);
+    const todayStr = dateKey(today);
+    return homework.filter((item) =>
+      item.end >= todayStr && item.start <= key && item.end >= key
+    );
   }
 
   function updatePanelStats() {
     const todayStr = dateKey(today);
-    const total = homework.length;
-    const activeUpcoming = homework.filter((item) => item.end >= todayStr).length;
+    const currentHomework = visibleHomework();
+    const total = currentHomework.length;
+    const activeUpcoming = currentHomework.filter((item) => item.end >= todayStr).length;
     $("panel-total-count").textContent = `${total} ödev`;
     $("panel-upcoming-count").textContent = `${activeUpcoming} aktif / yaklaşan`;
   }
@@ -559,6 +566,8 @@ import {
   function renderCalendar() {
     refreshToday();
     $("month-title").textContent = `${monthNames[shownMonth.getMonth()]} ${shownMonth.getFullYear()}`;
+    $("today-btn").hidden = shownMonth.getFullYear() === today.getFullYear() &&
+      shownMonth.getMonth() === today.getMonth();
     const grid = $("calendar-grid");
     const first = new Date(shownMonth.getFullYear(), shownMonth.getMonth(), 1);
     const mondayOffset = (first.getDay() + 6) % 7;
@@ -699,7 +708,8 @@ import {
 
   function renderAllTasksList() {
     const container = $("all-tasks-container");
-    if (!homework.length) {
+    const currentHomework = visibleHomework();
+    if (!currentHomework.length) {
       container.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon">
@@ -712,29 +722,12 @@ import {
       return;
     }
 
-    const todayStr = dateKey(today);
-    const upcoming = homework.filter((item) => item.end >= todayStr);
-    const past = homework.filter((item) => item.end < todayStr).reverse();
-
-    let html = "";
-    if (upcoming.length) {
-      html += `
-        <div class="list-section">
-          <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">${upcoming.length}</span></h3>
-          <div class="all-tasks-grid">${upcoming.map(buildTaskCardHtml).join("")}</div>
-        </div>
-      `;
-    }
-    if (past.length) {
-      html += `
-        <div class="list-section">
-          <h3 class="list-section-title">Geçmiş Ödevler <span class="count-badge">${past.length}</span></h3>
-          <div class="all-tasks-grid">${past.map(buildTaskCardHtml).join("")}</div>
-        </div>
-      `;
-    }
-
-    container.innerHTML = html;
+    container.innerHTML = `
+      <div class="list-section">
+        <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">${currentHomework.length}</span></h3>
+        <div class="all-tasks-grid">${currentHomework.map(buildTaskCardHtml).join("")}</div>
+      </div>
+    `;
     bindTaskCardActions(container);
   }
 
@@ -829,6 +822,7 @@ import {
 
   /* ==================== KOLAY TARİH SEÇİMİ ==================== */
   function syncDateControls() {
+    refreshToday();
     const startVal = homeworkStart.value;
     const isSingle = singleDayToggle.checked;
 
@@ -836,17 +830,12 @@ import {
     dateRangeFields.classList.toggle("single", isSingle);
     homeworkStartLabel.textContent = isSingle ? "Teslim günü" : "Başlangıç günü";
 
-    if (startVal) {
-      homeworkEnd.min = startVal;
-      if (isSingle || !homeworkEnd.value || homeworkEnd.value < startVal) {
-        homeworkEnd.value = startVal;
-      }
-    } else {
-      homeworkEnd.min = "";
-    }
+    if (isSingle && startVal) homeworkEnd.value = startVal;
 
     const endVal = isSingle ? startVal : homeworkEnd.value;
-    dateDurationPill.textContent = formatDurationLabel(startVal, endVal);
+    dateDurationPill.textContent = startVal && endVal && endVal < startVal
+      ? "Tarihleri kontrol et"
+      : formatDurationLabel(startVal, endVal);
   }
 
   function applyQuickDate(kind) {
@@ -876,7 +865,6 @@ import {
 
     singleDayToggle.checked = makeSingle;
     homeworkStart.value = dateKey(targetStart);
-    homeworkEnd.min = homeworkStart.value;
     homeworkEnd.value = dateKey(targetEnd);
     syncDateControls();
   }
@@ -903,7 +891,6 @@ import {
       homeworkSubject.value = editItem.subject;
       homeworkDescription.value = editItem.description;
       homeworkStart.value = editItem.start;
-      homeworkEnd.min = editItem.start;
       homeworkEnd.value = editItem.end;
       singleDayToggle.checked = editItem.start === editItem.end;
       keepOpenRow.hidden = true;
@@ -919,9 +906,9 @@ import {
       homeworkSection.value = currentScreen === "panel" ? selectedSection : "";
       homeworkSubject.value = "";
       homeworkDescription.value = "";
-      const defaultKey = currentScreen === "panel" ? dateKey(selectedDate) : dateKey(today);
+      const selectedKey = currentScreen === "panel" ? dateKey(selectedDate) : dateKey(today);
+      const defaultKey = selectedKey < dateKey(today) ? dateKey(today) : selectedKey;
       homeworkStart.value = defaultKey;
-      homeworkEnd.min = defaultKey;
       homeworkEnd.value = defaultKey;
       singleDayToggle.checked = true;
       keepOpenRow.hidden = false;
@@ -1314,7 +1301,6 @@ import {
     inviteSubmit.disabled = true;
     showModalContainer("admin", {
       title: "Editör Yönetimi",
-      subtitle: "Editör veya yönetici ekle, yetki seviyelerini düzenle.",
       wide: true
     });
     switchAdminTab(adminTab);
@@ -1519,7 +1505,6 @@ import {
   /* ==================== OLAY BAĞLANTILARI ==================== */
   function bindEvents() {
     $("brand-home").addEventListener("click", () => navigateTo("#"));
-    homeLinkBtn.addEventListener("click", () => navigateTo("#"));
     navClassesBtn.addEventListener("click", () => navigateTo("#siniflar"));
     $("switch-class-btn").addEventListener("click", () => navigateTo("#siniflar"));
     $("view-homework").addEventListener("click", () => navigateTo("#siniflar"));
@@ -1690,6 +1675,7 @@ import {
     homeworkForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       setError(formError, "");
+      refreshToday();
 
       const grade = homeworkGrade.value;
       const section = homeworkSection.value;
@@ -1704,6 +1690,10 @@ import {
       }
       if (!isValidDate(start) || !isValidDate(end)) {
         setError(formError, "Geçerli bir tarih seç. Ödev tarihleri 2000-2100 arasında olmalı.");
+        return;
+      }
+      if (!editingHomeworkId && start < dateKey(today)) {
+        setError(formError, "Yeni ödevler için geçmiş bir başlangıç tarihi seçilemez.");
         return;
       }
       if (end < start) {

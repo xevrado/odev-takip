@@ -31,7 +31,6 @@
       <button class="nav-btn" id="nav-classes" type="button" hidden>Sınıflar</button>
       <button class="nav-btn" id="sign-out" type="button" hidden>Çıkış yap</button>
       <button class="nav-btn accent" id="sign-in" type="button" hidden>Giriş yap</button>
-      <button class="nav-btn" id="home-link" type="button" hidden>Başlangıç</button>
     </div>
   </header>
 
@@ -40,19 +39,15 @@
   <!-- 1. Başlangıç Ekranı -->
   <main id="welcome-screen" class="landing-screen">
     <section class="landing-content">
-      <div class="landing-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.75V2.5m8 1.25V2.5M8.5 9h7m-7 4h7m-7 4h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-      </div>
       <h1>Ödev Takip</h1>
       <p class="landing-subtitle">Sınıfını seç, ödevleri takip et veya editör olarak yeni ödev ekle.</p>
       <div class="landing-actions">
         <button class="landing-btn" id="view-homework" type="button">
           <span class="landing-action-icon">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.75 6.75h14.5M7.75 3.75v6m8.5-6v6M6 4.75h12A1.25 1.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A1.25 1.25 0 0 1 6 4.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 7.25c-2.1-1.5-4.55-1.85-7.25-1v12c2.7-.85 5.15-.5 7.25 1m0-12c2.1-1.5 4.55-1.85 7.25-1v12c-2.7-.85-5.15-.5-7.25 1m0-12v12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
           <span class="landing-btn-text">
             <span>Ödevleri gör</span>
-            <small>Sınıf panelini seç</small>
           </span>
           <svg class="landing-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -61,8 +56,7 @@
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </span>
           <span class="landing-btn-text">
-            <span>Ödev gir</span>
-            <small>Editör / Yönetici girişi</small>
+            <span>Editör Girişi</span>
           </span>
           <svg class="landing-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -128,7 +122,6 @@
         <button type="button" id="tab-calendar" class="active" role="tab" aria-selected="true" aria-controls="calendar-view">Takvim</button>
         <button type="button" id="tab-list" role="tab" aria-selected="false" aria-controls="list-view">Tüm Ödevler</button>
       </div>
-      <span class="class-panel-stats" id="class-live-hint">Sadece bu sınıfa ait ödevler gösteriliyor</span>
     </div>
 
     <div class="layout" id="calendar-view" role="tabpanel" aria-labelledby="tab-calendar" tabindex="0">
@@ -314,7 +307,6 @@
               <input id="invite-note" type="text" maxlength="80" placeholder="Örn. Fizik öğretmeni">
             </div>
           </div>
-          <p class="invite-note">Davet edilen kişi aynı e-posta ile Google (veya doğrulanmış e-posta) üzerinden giriş yaptığında otomatik olarak yetkisini alır.</p>
           <p class="form-error" id="admin-error" role="alert" hidden></p>
           <div class="modal-actions invite-actions">
             <button class="primary-btn" id="invite-submit" type="submit" disabled>Davet gönder</button>
