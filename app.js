@@ -6,6 +6,7 @@ import {
   linkWithCredential,
   onAuthStateChanged,
   reload,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -20,6 +21,8 @@ import {
   limit,
   onSnapshot,
   query,
+  orderBy,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -60,18 +63,31 @@ import {
   };
 
   const firebaseApp = initializeApp(firebaseConfig);
+  const appCheckSiteKey = "6Lc18k4uAAAAADNliuN3Cmm5e4RwAO_1Ve9jyB7C";
   let appCheckInitError = null;
   try {
     initializeAppCheck(firebaseApp, {
-      provider: new ReCaptchaEnterpriseProvider("6Lc18k4uAAAAADNliuN3Cmm5e4RwAO_1Ve9jyB7C"),
+      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
       isTokenAutoRefreshEnabled: true
     });
   } catch (error) {
     console.error("Firebase App Check başlatılamadı.", error);
     appCheckInitError = error;
   }
+  const feedbackFirebaseApp = initializeApp(firebaseConfig, "anonymous-feedback");
+  try {
+    initializeAppCheck(feedbackFirebaseApp, {
+      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true
+    });
+  } catch (error) {
+    console.error("Anonim geri bildirim App Check başlatılamadı.", error);
+    appCheckInitError = appCheckInitError || error;
+  }
   const auth = getAuth(firebaseApp);
+  const feedbackAuth = getAuth(feedbackFirebaseApp);
   const db = getFirestore(firebaseApp);
+  const feedbackDb = getFirestore(feedbackFirebaseApp);
   const googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: "select_account" });
 
@@ -105,15 +121,19 @@ import {
   let pendingAfterLogin = null; // "homework" | "admin" | null
   let lastTriggerEl = null;
 
-  let adminTab = "editors"; // editors | invites
+  let adminTab = "editors"; // editors | invites | feedback
   let adminEditors = [];
   let adminInvites = [];
+  let adminFeedback = [];
   let adminEditorsLoaded = false;
   let adminInvitesLoaded = false;
+  let adminFeedbackLoaded = false;
   let adminEditorsLoadError = false;
   let adminInvitesLoadError = false;
+  let adminFeedbackLoadError = false;
   let adminEditorsUnsub = null;
   let adminInvitesUnsub = null;
+  let adminFeedbackUnsub = null;
 
   let toastTimer = null;
   const serviceNotices = { appCheck: "", auth: "", route: "", homework: "" };
@@ -141,6 +161,11 @@ import {
   const modalSubtitle = $("modal-subtitle");
 
   const homeworkForm = $("homework-form");
+  const feedbackForm = $("feedback-form");
+  const feedbackCategory = $("feedback-category");
+  const feedbackMessage = $("feedback-message");
+  const feedbackError = $("feedback-error");
+  const feedbackSubmit = $("feedback-submit");
   const homeworkGrade = $("homework-grade");
   const homeworkSection = $("homework-section");
   const homeworkSubject = $("homework-subject");
@@ -176,8 +201,10 @@ import {
   const adminError = $("admin-error");
   const adminTabEditors = $("admin-tab-editors");
   const adminTabInvites = $("admin-tab-invites");
+  const adminTabFeedback = $("admin-tab-feedback");
   const adminEditorsList = $("admin-editors-list");
   const adminInvitesList = $("admin-invites-list");
+  const adminFeedbackList = $("admin-feedback-list");
 
   if (appCheckInitError) {
     setServiceNotice("Güvenlik doğrulaması başlatılamadı. Sayfayı yenilemeyi veya okul ağından farklı bir ağ kullanmayı dene.", "appCheck");
@@ -758,6 +785,7 @@ import {
     modalSubtitle.hidden = !subtitle;
 
     homeworkForm.hidden = mode !== "homework";
+    feedbackForm.hidden = mode !== "feedback";
     loginView.hidden = mode !== "login";
     adminView.hidden = mode !== "admin";
 
@@ -797,10 +825,22 @@ import {
     editingHomeworkId = null;
     homeworkFormInitial = null;
     unsubscribeAdminListeners();
+    feedbackForm.reset();
+    setError(feedbackError, "");
     if (lastTriggerEl && document.body.contains(lastTriggerEl) && !lastTriggerEl.closest("[hidden]")) {
       lastTriggerEl.focus();
     }
     return true;
+  }
+
+  function openFeedbackModal() {
+    feedbackForm.reset();
+    setError(feedbackError, "");
+    showModalContainer("feedback", {
+      title: "Beta geri bildirimi",
+      subtitle: "Anonim olarak gönderilir; iletişim bilgisi istemiyoruz."
+    });
+    feedbackCategory.focus();
   }
 
   function trapFocus(event) {
@@ -1284,6 +1324,10 @@ import {
       adminInvitesUnsub();
       adminInvitesUnsub = null;
     }
+    if (adminFeedbackUnsub) {
+      adminFeedbackUnsub();
+      adminFeedbackUnsub = null;
+    }
   }
 
   function openAdminModal() {
@@ -1294,10 +1338,13 @@ import {
     setError(adminError, "");
     adminEditors = [];
     adminInvites = [];
+    adminFeedback = [];
     adminEditorsLoaded = false;
     adminInvitesLoaded = false;
+    adminFeedbackLoaded = false;
     adminEditorsLoadError = false;
     adminInvitesLoadError = false;
+    adminFeedbackLoadError = false;
     inviteSubmit.disabled = true;
     showModalContainer("admin", {
       title: "Editör Yönetimi",
@@ -1311,18 +1358,23 @@ import {
   function switchAdminTab(tab) {
     adminTab = tab;
     const showEditors = tab === "editors";
+    const showInvites = tab === "invites";
     adminTabEditors.classList.toggle("active", showEditors);
     adminTabEditors.setAttribute("aria-selected", String(showEditors));
-    adminTabInvites.classList.toggle("active", !showEditors);
-    adminTabInvites.setAttribute("aria-selected", String(!showEditors));
+    adminTabInvites.classList.toggle("active", showInvites);
+    adminTabInvites.setAttribute("aria-selected", String(showInvites));
+    adminTabFeedback.classList.toggle("active", tab === "feedback");
+    adminTabFeedback.setAttribute("aria-selected", String(tab === "feedback"));
     adminEditorsList.hidden = !showEditors;
-    adminInvitesList.hidden = showEditors;
+    adminInvitesList.hidden = !showInvites;
+    adminFeedbackList.hidden = tab !== "feedback";
   }
 
   function subscribeAdminLists() {
     unsubscribeAdminListeners();
     adminEditorsList.innerHTML = `<div class="empty-state"><strong>Editörler yükleniyor...</strong></div>`;
     adminInvitesList.innerHTML = `<div class="empty-state"><strong>Davetler yükleniyor...</strong></div>`;
+    adminFeedbackList.innerHTML = `<div class="empty-state"><strong>Geri bildirimler yükleniyor...</strong></div>`;
     adminEditorsUnsub = onSnapshot(collection(db, "editors"), (snapshot) => {
       adminEditorsLoaded = true;
       adminEditorsLoadError = false;
@@ -1334,7 +1386,9 @@ import {
           return String(a.email || a.id).localeCompare(String(b.email || b.id), "tr-TR");
         });
       renderAdminLists();
-      if (!adminEditorsLoadError && !adminInvitesLoadError) setError(adminError, "");
+      if (!adminEditorsLoadError && !adminInvitesLoadError && !adminFeedbackLoadError) {
+        setError(adminError, "");
+      }
       inviteSubmit.disabled = !(adminEditorsLoaded && adminInvitesLoaded);
     }, (error) => {
       console.error("Editör listesi okunamadı.", error);
@@ -1350,7 +1404,9 @@ import {
         .map((snap) => ({ id: snap.id, ...snap.data() }))
         .sort((a, b) => String(a.email || a.id).localeCompare(String(b.email || b.id), "tr-TR"));
       renderAdminLists();
-      if (!adminEditorsLoadError && !adminInvitesLoadError) setError(adminError, "");
+      if (!adminEditorsLoadError && !adminInvitesLoadError && !adminFeedbackLoadError) {
+        setError(adminError, "");
+      }
       inviteSubmit.disabled = !(adminEditorsLoaded && adminInvitesLoaded);
     }, (error) => {
       console.error("Davet listesi okunamadı.", error);
@@ -1358,11 +1414,28 @@ import {
       inviteSubmit.disabled = true;
       setError(adminError, "Bekleyen davetler yüklenemedi.");
     });
+
+    const feedbackQuery = query(collection(db, "feedback"), orderBy("createdAt", "desc"), limit(100));
+    adminFeedbackUnsub = onSnapshot(feedbackQuery, (snapshot) => {
+      adminFeedbackLoaded = true;
+      adminFeedbackLoadError = false;
+      adminFeedback = snapshot.docs.map((snap) => ({ id: snap.id, ...snap.data() }));
+      renderAdminLists();
+      if (!adminEditorsLoadError && !adminInvitesLoadError && !adminFeedbackLoadError) {
+        setError(adminError, "");
+      }
+    }, (error) => {
+      console.error("Beta geri bildirimleri okunamadı.", error);
+      adminFeedbackLoadError = true;
+      renderAdminLists();
+      setError(adminError, "Beta geri bildirimleri yüklenemedi. Yalnızca yöneticiler okuyabilir.");
+    });
   }
 
   function renderAdminLists() {
     adminTabEditors.textContent = `Aktif Editörler (${adminEditors.length})`;
     adminTabInvites.textContent = `Bekleyen Davetler (${adminInvites.length})`;
+    adminTabFeedback.textContent = `Beta Geri Bildirimleri (${adminFeedback.length})`;
 
     if (!adminEditorsLoaded) {
       adminEditorsList.innerHTML = `<div class="empty-state"><strong>Editörler yükleniyor...</strong></div>`;
@@ -1500,6 +1573,36 @@ import {
         });
       });
     }
+
+    if (!adminFeedbackLoaded) {
+      adminFeedbackList.innerHTML = adminFeedbackLoadError
+        ? `<div class="empty-state"><strong>Geri bildirimler yüklenemedi</strong></div>`
+        : `<div class="empty-state"><strong>Geri bildirimler yükleniyor...</strong></div>`;
+    } else if (!adminFeedback.length) {
+      adminFeedbackList.innerHTML = `<div class="empty-state"><strong>Henüz geri bildirim yok</strong></div>`;
+    } else {
+      const categories = {
+        bug: "Hata",
+        idea: "Öneri",
+        usability: "Kullanım",
+        other: "Diğer"
+      };
+      adminFeedbackList.innerHTML = adminFeedback.map((item) => {
+        const createdAt = getTimestampMs(item.createdAt);
+        const dateLabel = Number.isFinite(createdAt)
+          ? new Date(createdAt).toLocaleString("tr-TR")
+          : "";
+        return `
+          <article class="member-row feedback-row">
+            <div class="member-info">
+              <div class="member-email">${escapeHtml(categories[item.category] || "Geri bildirim")}</div>
+              <p class="feedback-message">${escapeHtml(item.message)}</p>
+              ${dateLabel ? `<div class="member-sub">${escapeHtml(dateLabel)}</div>` : ""}
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
   }
 
   /* ==================== OLAY BAĞLANTILARI ==================== */
@@ -1508,6 +1611,7 @@ import {
     navClassesBtn.addEventListener("click", () => navigateTo("#siniflar"));
     $("switch-class-btn").addEventListener("click", () => navigateTo("#siniflar"));
     $("view-homework").addEventListener("click", () => navigateTo("#siniflar"));
+    $("send-feedback").addEventListener("click", openFeedbackModal);
     $("enter-homework").addEventListener("click", requestHomeworkEntry);
     $("open-modal").addEventListener("click", requestHomeworkEntry);
     $("agenda-add-btn").addEventListener("click", () => openHomeworkModal());
@@ -1578,6 +1682,7 @@ import {
     // Modal kontrolleri
     $("close-modal").addEventListener("click", closeModal);
     $("cancel-modal").addEventListener("click", closeModal);
+    $("cancel-feedback").addEventListener("click", closeModal);
     $("cancel-login").addEventListener("click", closeModal);
     $("cancel-google-link").addEventListener("click", async () => {
       resetGoogleLinkState();
@@ -1623,8 +1728,7 @@ import {
       if (!document.hidden && refreshToday() && currentScreen === "panel") renderPanel();
     });
     for (const [tab, other] of [
-      [$("tab-calendar"), $("tab-list")],
-      [adminTabEditors, adminTabInvites]
+      [$("tab-calendar"), $("tab-list")]
     ]) {
       tab.addEventListener("keydown", (event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -1636,6 +1740,18 @@ import {
         target.click();
       });
     }
+    const adminTabs = [adminTabEditors, adminTabInvites, adminTabFeedback];
+    adminTabs.forEach((tab, index) => {
+      tab.addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const nextIndex = event.key === "Home" ? 0
+          : event.key === "End" ? adminTabs.length - 1
+            : (index + (event.key === "ArrowRight" ? 1 : -1) + adminTabs.length) % adminTabs.length;
+        adminTabs[nextIndex].focus();
+        adminTabs[nextIndex].click();
+      });
+    });
 
     // Tarih yardımcıları
     singleDayToggle.addEventListener("change", syncDateControls);
@@ -1669,6 +1785,104 @@ import {
       const email = loginEmail.value.trim();
       const password = loginPassword.value;
       handleInteractiveSignIn(() => signInWithEmailAndPassword(auth, email, password));
+    });
+
+    feedbackForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      setError(feedbackError, "");
+      const category = feedbackCategory.value;
+      const message = feedbackMessage.value.trim();
+      if (!["bug", "idea", "usability", "other"].includes(category) ||
+          !message || message.length > 1000) {
+        setError(feedbackError, "Bir kategori seçip en fazla 1000 karakterlik bir mesaj yaz.");
+        return;
+      }
+
+      feedbackSubmit.disabled = true;
+      try {
+        let anonymousUser = feedbackAuth.currentUser;
+        if (!anonymousUser) {
+          const credential = await signInAnonymously(feedbackAuth);
+          anonymousUser = credential.user;
+        }
+        if (!anonymousUser.isAnonymous) {
+          throw new Error("feedback-auth-not-anonymous");
+        }
+
+        const feedbackRef = doc(collection(feedbackDb, "feedback"));
+        const userLimitRef = doc(feedbackDb, "feedbackLimits", `user_${anonymousUser.uid}`);
+        const hourlyLimitRef = doc(feedbackDb, "feedbackLimits", "hourly_global");
+        const dailyLimitRef = doc(feedbackDb, "feedbackLimits", "daily_global");
+        const now = new Date();
+        const turkeyDay = new Date(now.getTime() + 3 * 60 * 60 * 1000)
+          .toISOString().slice(0, 10);
+        const utcDate = now.toISOString().slice(0, 10);
+        const utcHour = now.getUTCHours();
+        const turkeyHour = (utcHour + 3) % 24;
+        const hourlyMaximum = turkeyHour < 6 ? 10 : 20;
+
+        await runTransaction(feedbackDb, async (transaction) => {
+          const [userSnapshot, hourlySnapshot, dailySnapshot] = await Promise.all([
+            transaction.get(userLimitRef),
+            transaction.get(hourlyLimitRef),
+            transaction.get(dailyLimitRef)
+          ]);
+          const nextCount = (snapshot, period) => {
+            const data = snapshot.exists() ? snapshot.data() : null;
+            const samePeriod = data && Object.entries(period)
+              .every(([field, value]) => data[field] === value);
+            return samePeriod ? data.count + 1 : 1;
+          };
+          const userCount = nextCount(userSnapshot, { day: turkeyDay });
+          const hourlyCount = nextCount(hourlySnapshot, { date: utcDate, hour: utcHour });
+          const dailyCount = nextCount(dailySnapshot, { day: turkeyDay });
+
+          if (userCount > 2) throw new Error("feedback-user-limit-exceeded");
+          if (hourlyCount > hourlyMaximum || dailyCount > 100) {
+            throw new Error("feedback-global-limit-exceeded");
+          }
+
+          transaction.set(feedbackRef, {
+            category,
+            message,
+            createdAt: serverTimestamp()
+          });
+          transaction.set(userLimitRef, {
+            count: userCount,
+            day: turkeyDay,
+            feedbackId: feedbackRef.id
+          });
+          transaction.set(hourlyLimitRef, {
+            count: hourlyCount,
+            date: utcDate,
+            hour: utcHour,
+            feedbackId: feedbackRef.id
+          });
+          transaction.set(dailyLimitRef, {
+            count: dailyCount,
+            day: turkeyDay,
+            feedbackId: feedbackRef.id
+          });
+        });
+        closeModal({ force: true });
+        showToast("Geri bildirimin anonim olarak gönderildi. Teşekkürler!");
+      } catch (error) {
+        console.error("Beta geri bildirimi gönderilemedi.", error);
+        if (error.message === "feedback-user-limit-exceeded") {
+          setError(feedbackError, "Gönderim sınırına ulaştın. Daha sonra tekrar deneyebilirsin.");
+        } else if (error.message === "feedback-global-limit-exceeded" ||
+            error.code === "permission-denied") {
+          setError(feedbackError, "Teknik bir aksaklıktan dolayı geri bildirimizi alamıyoruz. Anlayışınız için teşekkürler!");
+        } else if (error.code === "auth/operation-not-allowed") {
+          setError(feedbackError, "Anonim giriş Firebase Console'da etkinleştirilmelidir.");
+        } else if (String(error.code || "").startsWith("app-check/")) {
+          setError(feedbackError, "Güvenlik doğrulaması başarısız. Farklı bir ağ deneyip tekrar dene.");
+        } else {
+          setError(feedbackError, "Geri bildirim gönderilemedi. Bağlantını kontrol edip tekrar dene.");
+        }
+      } finally {
+        feedbackSubmit.disabled = false;
+      }
     });
 
     // Ödev kaydetme / güncelleme
@@ -1787,6 +2001,7 @@ import {
     // Yönetici paneli sekmeleri & davet formu
     adminTabEditors.addEventListener("click", () => switchAdminTab("editors"));
     adminTabInvites.addEventListener("click", () => switchAdminTab("invites"));
+    adminTabFeedback.addEventListener("click", () => switchAdminTab("feedback"));
 
     inviteForm.addEventListener("submit", async (event) => {
       event.preventDefault();

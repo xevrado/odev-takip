@@ -156,9 +156,11 @@ select:focus, input:focus, textarea:focus {
 /* Başlangıç Ekranı */
 .landing-screen {
   max-width: none; min-height: calc(100vh - 70px);
-  display: grid; place-items: center; padding: 32px 20px;
+  display: grid; grid-template-rows: 1fr auto; justify-items: center;
+  padding: 32px 20px 24px;
 }
 .landing-content {
+  align-self: center;
   width: min(100%, 660px);
   padding: clamp(34px, 6vw, 56px) clamp(22px, 6vw, 54px);
   border: 1px solid rgba(255, 255, 255, .92);
@@ -199,6 +201,32 @@ select:focus, input:focus, textarea:focus {
 .landing-btn.primary .landing-action-icon { color: #fff; background: rgba(255, 255, 255, .17); }
 .landing-arrow { width: 16px; height: 16px; margin-left: auto; color: #9aa1b1; flex: 0 0 16px; }
 .landing-btn.primary .landing-arrow { color: rgba(255, 255, 255, .82); }
+.landing-feedback {
+  width: min(100%, 300px); min-height: 58px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 17px 8px 8px;
+  border: 1px solid #ded9ff; border-radius: 999px;
+  color: #493ab8; background: rgba(255, 255, 255, .94);
+  box-shadow: 0 10px 28px rgba(55, 48, 125, .1);
+  text-align: left;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.landing-feedback:hover {
+  transform: translateY(-2px); border-color: #bfb6ff;
+  box-shadow: 0 15px 34px rgba(55, 48, 125, .16);
+}
+.landing-feedback:active { transform: translateY(0); }
+.landing-feedback-icon {
+  width: 40px; height: 40px; display: grid; flex: 0 0 40px; place-items: center;
+  border-radius: 50%; color: #fff;
+  background: linear-gradient(145deg, #8274f5, #5b4bd7);
+  box-shadow: 0 5px 12px rgba(94, 77, 215, .22);
+}
+.landing-feedback-icon svg { width: 20px; height: 20px; }
+.landing-feedback-copy { display: grid; gap: 1px; min-width: 0; }
+.landing-feedback-copy > span { font-size: 13px; font-weight: 750; }
+.landing-feedback-copy small { color: var(--muted); font-size: 10px; font-weight: 500; }
+.landing-feedback-arrow { width: 16px; height: 16px; margin-left: auto; flex: 0 0 16px; color: #8b81db; }
 
 /* Sınıf seçimi */
 .screen-head {
@@ -508,11 +536,11 @@ select:focus, input:focus, textarea:focus {
 
 /* Yönetici Paneli Modalı */
 .admin-tabs {
-  display: flex; gap: 6px; margin-bottom: 16px;
+  display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap;
   border-bottom: 1px solid var(--line); padding-bottom: 10px;
 }
 .admin-tab {
-  height: 35px; padding: 0 14px;
+  min-height: 35px; padding: 0 10px;
   border: 1px solid transparent; border-radius: 9px;
   background: transparent; color: #5b647d; font-size: 13px; font-weight: 650;
 }
@@ -533,6 +561,7 @@ select:focus, input:focus, textarea:focus {
   padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff;
   flex-wrap: wrap;
 }
+.feedback-message { margin: 5px 0 0; color: #4f5870; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .member-info { min-width: 0; flex: 1 1 210px; }
 .member-email { font-size: 13px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .member-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
@@ -585,7 +614,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   .role-chip { display: none; }
   .nav-btn { min-height: 33px; padding: 0 9px; font-size: 11px; }
   main { padding: 22px 13px 40px; }
-  .landing-screen { min-height: calc(100vh - 62px); padding: 18px 13px; }
+  .landing-screen { min-height: calc(100vh - 62px); padding: 18px 13px 20px; }
   .landing-actions { grid-template-columns: 1fr; gap: 10px; margin-top: 24px; }
   .landing-content { border-radius: 22px; }
   .class-picker { grid-template-columns: 1fr; gap: 12px; margin: 30px auto; padding: 18px; }

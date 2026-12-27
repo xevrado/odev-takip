@@ -33,6 +33,119 @@ service cloud.firestore {
         && get(editorDocPath(request.auth.uid)).data.get('role', 'editor') == 'admin';
     }
 
+    function isAnonymous() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function turkeyDate() {
+      return (request.time + duration.value(3, 'h')).date();
+    }
+
+    function hourlyFeedbackLimit() {
+      return (request.time + duration.value(3, 'h')).hours() < 6 ? 10 : 20;
+    }
+
+    function feedbackDocPath(feedbackId) {
+      return /databases/$(database)/documents/feedback/$(feedbackId);
+    }
+
+    function feedbackLimitPath(limitId) {
+      return /databases/$(database)/documents/feedbackLimits/$(limitId);
+    }
+
+    function validFeedbackId(feedbackId) {
+      return feedbackId is string
+        && feedbackId.matches('^[A-Za-z0-9]{20}$');
+    }
+
+    function validFeedbackData(data) {
+      return data.keys().hasAll(['category', 'message', 'createdAt'])
+        && data.keys().hasOnly(['category', 'message', 'createdAt'])
+        && data.category in ['bug', 'idea', 'usability', 'other']
+        && data.message is string
+        && data.message.matches('.*\\S.*')
+        && data.message.size() <= 1000
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function validCounterFeedback(feedbackId) {
+      return validFeedbackId(feedbackId)
+        && existsAfter(feedbackDocPath(feedbackId))
+        && validFeedbackData(getAfter(feedbackDocPath(feedbackId)).data);
+    }
+
+    function validUserCounter(limitId, data) {
+      return limitId == 'user_' + request.auth.uid
+        && data.keys().hasAll(['count', 'day', 'feedbackId'])
+        && data.keys().hasOnly(['count', 'day', 'feedbackId'])
+        && data.count is int
+        && data.count >= 1
+        && data.count <= 2
+        && data.day == turkeyDate()
+        && validCounterFeedback(data.feedbackId);
+    }
+
+    function validHourlyCounter(limitId, data) {
+      return limitId == 'hourly_global'
+        && data.keys().hasAll(['count', 'date', 'hour', 'feedbackId'])
+        && data.keys().hasOnly(['count', 'date', 'hour', 'feedbackId'])
+        && data.count is int
+        && data.count >= 1
+        && data.count <= hourlyFeedbackLimit()
+        && data.date == request.time.date()
+        && data.hour is int
+        && data.hour == request.time.hours()
+        && validCounterFeedback(data.feedbackId);
+    }
+
+    function validDailyCounter(limitId, data) {
+      return limitId == 'daily_global'
+        && data.keys().hasAll(['count', 'day', 'feedbackId'])
+        && data.keys().hasOnly(['count', 'day', 'feedbackId'])
+        && data.count is int
+        && data.count >= 1
+        && data.count <= 100
+        && data.day == turkeyDate()
+        && validCounterFeedback(data.feedbackId);
+    }
+
+    function validNewCounter(limitId, data) {
+      return data.count == 1
+        && (validUserCounter(limitId, data)
+          || validHourlyCounter(limitId, data)
+          || validDailyCounter(limitId, data));
+    }
+
+    function validUpdatedCounter(limitId, data) {
+      let counterPath = feedbackLimitPath(limitId);
+      let oldData = get(counterPath).data;
+      return (validUserCounter(limitId, data)
+          && ((oldData.day == data.day && data.count == oldData.count + 1)
+            || (oldData.day != data.day && data.count == 1)))
+        || (validHourlyCounter(limitId, data)
+          && ((oldData.date == data.date && oldData.hour == data.hour
+                && data.count == oldData.count + 1)
+            || ((oldData.date != data.date || oldData.hour != data.hour)
+                && data.count == 1)))
+        || (validDailyCounter(limitId, data)
+          && ((oldData.day == data.day && data.count == oldData.count + 1)
+            || (oldData.day != data.day && data.count == 1)));
+    }
+
+    function feedbackUsesCurrentCounters(feedbackId) {
+      let userPath = feedbackLimitPath('user_' + request.auth.uid);
+      let hourlyPath = feedbackLimitPath('hourly_global');
+      let dailyPath = feedbackLimitPath('daily_global');
+      return existsAfter(userPath)
+        && existsAfter(hourlyPath)
+        && existsAfter(dailyPath)
+        && getAfter(userPath).data.feedbackId == feedbackId
+        && getAfter(hourlyPath).data.feedbackId == feedbackId
+        && getAfter(dailyPath).data.feedbackId == feedbackId;
+    }
+
     function validRole(role) {
       return role in ['admin', 'editor'];
     }
@@ -169,6 +282,25 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.invitedBy == resource.data.invitedBy;
       allow delete: if isAdmin() || (hasVerifiedEmail() && normalizedAuthEmail() == inviteEmail);
+    }
+
+    match /feedback/{feedbackId} {
+      allow get, list: if isAdmin();
+      allow create: if isAnonymous()
+        && validFeedbackId(feedbackId)
+        && validFeedbackData(request.resource.data)
+        && feedbackUsesCurrentCounters(feedbackId);
+    }
+
+    match /feedbackLimits/{limitId} {
+      allow get: if isAnonymous()
+        && (limitId == 'hourly_global'
+          || limitId == 'daily_global'
+          || limitId == 'user_' + request.auth.uid);
+      allow list: if false;
+      allow create: if isAnonymous() && validNewCounter(limitId, request.resource.data);
+      allow update: if isAnonymous()
+        && validUpdatedCounter(limitId, request.resource.data);
     }
   }
 }
