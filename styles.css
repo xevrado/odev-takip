@@ -1,3 +1,9 @@
+/*
+ * Ödev Takip
+ * Telif Hakkı (C) 2026 xevrado
+ * Bu dosya GNU Affero General Public License v3.0 (AGPL-3.0-only) ile lisanslanmıştır.
+ */
+
 :root {
   color-scheme: light;
   --ink: #17213a;
@@ -34,6 +40,8 @@
 body {
   margin: 0;
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
   background:
     radial-gradient(ellipse at 50% 18%, rgba(107, 92, 231, .075), transparent 46%),
     var(--canvas);
@@ -113,7 +121,7 @@ button:disabled { cursor: wait; opacity: .62; }
 .nav-btn.accent:hover { background: #e9e4ff; }
 
 /* Ortak Alan */
-main { max-width: 1280px; margin: 0 auto; padding: 34px 24px 56px; }
+main { flex: 1 0 auto; width: 100%; max-width: 1280px; margin: 0 auto; padding: 34px 24px 56px; }
 h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); line-height: 1.18; letter-spacing: -1px; }
 
 .primary-btn {
@@ -280,6 +288,7 @@ select:focus, input:focus, textarea:focus {
   max-width: 1280px; padding: 11px 14px; margin: 12px auto 16px;
   border: 1px solid #f0d7a8; border-radius: 11px;
   color: #805a1f; background: #fff8e9; font-size: 13px;
+  width: calc(100% - 48px);
 }
 
 .view-bar {
@@ -572,6 +581,15 @@ select:focus, input:focus, textarea:focus {
   background: #f0f2f7; color: #5b647d; font-size: 11px; font-weight: 650;
 }
 
+/* Alt Bilgi */
+.site-footer {
+  padding: 8px 16px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+}
+
 /* Toast */
 .toast {
   position: fixed; right: 22px; bottom: 22px; z-index: 40;
@@ -606,7 +624,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 
 @media (max-width: 640px) {
   .topbar { height: auto; min-height: 62px; padding: 8px 14px; flex-wrap: wrap; }
-  .service-notice { margin: 10px 13px 14px; }
+  .service-notice { width: auto; margin: 10px 13px 14px; }
   .brand-name { font-size: 15px; }
   .topbar-actions { gap: 5px; flex-wrap: wrap; }
   .user-pill { max-width: 125px; height: 32px; padding: 0 7px; font-size: 10px; }
@@ -614,7 +632,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   .role-chip { display: none; }
   .nav-btn { min-height: 33px; padding: 0 9px; font-size: 11px; }
   main { padding: 22px 13px 40px; }
-  .landing-screen { min-height: calc(100vh - 62px); padding: 18px 13px 20px; }
+  .landing-screen { min-height: 0; padding: 18px 13px 20px; }
   .landing-actions { grid-template-columns: 1fr; gap: 10px; margin-top: 24px; }
   .landing-content { border-radius: 22px; }
   .class-picker { grid-template-columns: 1fr; gap: 12px; margin: 30px auto; padding: 18px; }
@@ -636,4 +654,5 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   .field.full { grid-column: auto; }
   .modal { padding: 19px; border-radius: 16px; }
   .toast { right: 13px; bottom: 13px; left: 13px; text-align: center; }
+  .site-footer { padding: 6px 13px 14px; }
 }
