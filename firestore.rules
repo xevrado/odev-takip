@@ -38,12 +38,30 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
 
+    function turkeyDateFrom(value) {
+      let turkeyTime = value + duration.value(3, 'h');
+      let year = turkeyTime.year();
+      let month = turkeyTime.month();
+      let day = turkeyTime.day();
+      let monthString = month < 10 ? '0' + string(month) : string(month);
+      let dayString = day < 10 ? '0' + string(day) : string(day);
+      return string(year) + '-' + monthString + '-' + dayString;
+    }
+
+    function turkeyHourFrom(value) {
+      return (value + duration.value(3, 'h')).hours();
+    }
+
     function turkeyDate() {
-      return (request.time + duration.value(3, 'h')).date();
+      return turkeyDateFrom(request.time);
+    }
+
+    function turkeyHour() {
+      return turkeyHourFrom(request.time);
     }
 
     function hourlyFeedbackLimit() {
-      return (request.time + duration.value(3, 'h')).hours() < 6 ? 10 : 20;
+      return turkeyHour() < 6 ? 10 : 20;
     }
 
     function feedbackDocPath(feedbackId) {
@@ -64,7 +82,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['category', 'message', 'createdAt'])
         && data.category in ['bug', 'idea', 'usability', 'other']
         && data.message is string
-        && data.message.matches('.*\\S.*')
+        && data.message.matches('(?s).*\\S.*')
         && data.message.size() <= 1000
         && data.createdAt is timestamp
         && data.createdAt == request.time;
@@ -83,8 +101,8 @@ service cloud.firestore {
         && data.count is int
         && data.count >= 1
         && data.count <= 2
-        && data.day == turkeyDate()
-        && validCounterFeedback(data.feedbackId);
+        && validCounterFeedback(data.feedbackId)
+        && data.day == turkeyDateFrom(getAfter(feedbackDocPath(data.feedbackId)).data.createdAt);
     }
 
     function validHourlyCounter(limitId, data) {
@@ -94,10 +112,10 @@ service cloud.firestore {
         && data.count is int
         && data.count >= 1
         && data.count <= hourlyFeedbackLimit()
-        && data.date == request.time.date()
         && data.hour is int
-        && data.hour == request.time.hours()
-        && validCounterFeedback(data.feedbackId);
+        && validCounterFeedback(data.feedbackId)
+        && data.date == turkeyDateFrom(getAfter(feedbackDocPath(data.feedbackId)).data.createdAt)
+        && data.hour == turkeyHourFrom(getAfter(feedbackDocPath(data.feedbackId)).data.createdAt);
     }
 
     function validDailyCounter(limitId, data) {
@@ -107,8 +125,8 @@ service cloud.firestore {
         && data.count is int
         && data.count >= 1
         && data.count <= 100
-        && data.day == turkeyDate()
-        && validCounterFeedback(data.feedbackId);
+        && validCounterFeedback(data.feedbackId)
+        && data.day == turkeyDateFrom(getAfter(feedbackDocPath(data.feedbackId)).data.createdAt);
     }
 
     function validNewCounter(limitId, data) {
@@ -119,8 +137,7 @@ service cloud.firestore {
     }
 
     function validUpdatedCounter(limitId, data) {
-      let counterPath = feedbackLimitPath(limitId);
-      let oldData = get(counterPath).data;
+      let oldData = resource.data;
       return (validUserCounter(limitId, data)
           && ((oldData.day == data.day && data.count == oldData.count + 1)
             || (oldData.day != data.day && data.count == 1)))
@@ -168,11 +185,11 @@ service cloud.firestore {
         && data.grade in ['5', '6', '7', '8', '9', '10', '11', '12']
         && data.section in ['A', 'B', 'C', 'D', 'E', 'F']
         && data.subject is string
-        && data.subject.matches('.*\\S.*')
+        && data.subject.matches('(?s).*\\S.*')
         && data.subject.size() > 0
         && data.subject.size() <= 50
         && data.description is string
-        && data.description.matches('.*\\S.*')
+        && data.description.matches('(?s).*\\S.*')
         && data.description.size() > 0
         && data.description.size() <= 500
         && validHomeworkDate(data.start)
@@ -290,6 +307,7 @@ service cloud.firestore {
         && validFeedbackId(feedbackId)
         && validFeedbackData(request.resource.data)
         && feedbackUsesCurrentCounters(feedbackId);
+      allow update, delete: if false;
     }
 
     match /feedbackLimits/{limitId} {
@@ -298,9 +316,11 @@ service cloud.firestore {
           || limitId == 'daily_global'
           || limitId == 'user_' + request.auth.uid);
       allow list: if false;
-      allow create: if isAnonymous() && validNewCounter(limitId, request.resource.data);
+      allow create: if isAnonymous()
+        && validNewCounter(limitId, request.resource.data);
       allow update: if isAnonymous()
         && validUpdatedCounter(limitId, request.resource.data);
+      allow delete: if false;
     }
   }
 }

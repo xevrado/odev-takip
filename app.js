@@ -815,7 +815,7 @@ import {
   function closeModal({ force = false } = {}) {
     if (!backdrop.classList.contains("open")) return;
     if (!force && isHomeworkFormDirty() &&
-        !window.confirm("Kaydedilmemiş değişiklikler silinecek. Yine de kapatılsın mı?")) return;
+      !window.confirm("Kaydedilmemiş değişiklikler silinecek. Yine de kapatılsın mı?")) return;
     homeworkRequestToken += 1;
     backdrop.classList.remove("open");
     backdrop.setAttribute("aria-hidden", "true");
@@ -837,8 +837,8 @@ import {
     feedbackForm.reset();
     setError(feedbackError, "");
     showModalContainer("feedback", {
-      title: "Beta geri bildirimi",
-      subtitle: "Anonim olarak gönderilir; iletişim bilgisi istemiyoruz."
+      title: "Geri Bildirim Merkezi",
+      subtitle: "Kategorinizi seçip bize durumu anlatın."
     });
     feedbackCategory.focus();
   }
@@ -1793,7 +1793,7 @@ import {
       const category = feedbackCategory.value;
       const message = feedbackMessage.value.trim();
       if (!["bug", "idea", "usability", "other"].includes(category) ||
-          !message || message.length > 1000) {
+        !message || message.length > 1000) {
         setError(feedbackError, "Bir kategori seçip en fazla 1000 karakterlik bir mesaj yaz.");
         return;
       }
@@ -1816,9 +1816,7 @@ import {
         const now = new Date();
         const turkeyDay = new Date(now.getTime() + 3 * 60 * 60 * 1000)
           .toISOString().slice(0, 10);
-        const utcDate = now.toISOString().slice(0, 10);
-        const utcHour = now.getUTCHours();
-        const turkeyHour = (utcHour + 3) % 24;
+        const turkeyHour = (now.getUTCHours() + 3) % 24;
         const hourlyMaximum = turkeyHour < 6 ? 10 : 20;
 
         await runTransaction(feedbackDb, async (transaction) => {
@@ -1834,7 +1832,7 @@ import {
             return samePeriod ? data.count + 1 : 1;
           };
           const userCount = nextCount(userSnapshot, { day: turkeyDay });
-          const hourlyCount = nextCount(hourlySnapshot, { date: utcDate, hour: utcHour });
+          const hourlyCount = nextCount(hourlySnapshot, { date: turkeyDay, hour: turkeyHour });
           const dailyCount = nextCount(dailySnapshot, { day: turkeyDay });
 
           if (userCount > 2) throw new Error("feedback-user-limit-exceeded");
@@ -1854,8 +1852,8 @@ import {
           });
           transaction.set(hourlyLimitRef, {
             count: hourlyCount,
-            date: utcDate,
-            hour: utcHour,
+            date: turkeyDay,
+            hour: turkeyHour,
             feedbackId: feedbackRef.id
           });
           transaction.set(dailyLimitRef, {
@@ -1865,13 +1863,13 @@ import {
           });
         });
         closeModal({ force: true });
-        showToast("Geri bildirimin anonim olarak gönderildi. Teşekkürler!");
+        showToast("Geri bildirimin gönderildi. Teşekkürler!");
       } catch (error) {
         console.error("Beta geri bildirimi gönderilemedi.", error);
         if (error.message === "feedback-user-limit-exceeded") {
           setError(feedbackError, "Gönderim sınırına ulaştın. Daha sonra tekrar deneyebilirsin.");
         } else if (error.message === "feedback-global-limit-exceeded" ||
-            error.code === "permission-denied") {
+          error.code === "permission-denied") {
           setError(feedbackError, "Teknik bir aksaklıktan dolayı geri bildirimizi alamıyoruz. Anlayışınız için teşekkürler!");
         } else if (error.code === "auth/operation-not-allowed") {
           setError(feedbackError, "Anonim giriş Firebase Console'da etkinleştirilmelidir.");
@@ -1919,7 +1917,7 @@ import {
         return;
       }
       if (editingHomeworkId &&
-          !canManageHomework(homework.find((item) => item.id === editingHomeworkId))) {
+        !canManageHomework(homework.find((item) => item.id === editingHomeworkId))) {
         setError(formError, "Yalnızca kendi eklediğin ödevleri düzenleyebilirsin.");
         return;
       }
