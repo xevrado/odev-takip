@@ -641,8 +641,8 @@ import {
   function updatePanelStats() {
     const activeCount = visibleHomework().length;
     const pastCount = recentPastHomework().length;
-    $("panel-total-count").textContent = `${activeCount} aktif / yaklaşan`;
-    $("panel-upcoming-count").textContent = `${pastCount} geçmiş (son 14 gün)`;
+    $("panel-total-count").textContent = `${activeCount} aktif`;
+    $("panel-upcoming-count").textContent = `${pastCount} geçmiş`;
     const pastBtn = $("toggle-past-btn");
     pastBtn.textContent = showPastHomework
       ? `Geçmiş ödevleri gizle (${pastCount})`
@@ -825,15 +825,15 @@ import {
     if (currentHomework.length) {
       html += `
         <div class="list-section">
-          <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">${currentHomework.length}</span></h3>
+          <h3 class="list-section-title">Aktif Ödevler <span class="count-badge">${currentHomework.length}</span></h3>
           <div class="all-tasks-grid">${currentHomework.map(buildTaskCardHtml).join("")}</div>
         </div>
       `;
     } else {
       html += `
         <div class="list-section">
-          <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">0</span></h3>
-          <p class="list-empty-note">Şu an aktif veya yaklaşan ödev yok.</p>
+          <h3 class="list-section-title">Aktif Ödevler <span class="count-badge">0</span></h3>
+          <p class="list-empty-note">Şu an aktif ödev yok.</p>
         </div>
       `;
     }
@@ -1117,7 +1117,7 @@ import {
     if (isEditor()) {
       openHomeworkModal();
     } else {
-      openLoginModal("homework");
+      openLoginModal();
     }
   }
 

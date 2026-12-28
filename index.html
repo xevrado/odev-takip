@@ -6,10 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6fb">
   <meta name="description" content="Sınıfını seç, ödevleri takvimden takip et ve yaklaşan teslim tarihlerini kaçırma.">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' https://www.gstatic.com https://www.google.com https://www.recaptcha.net https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.gstatic.com; font-src 'self' data:; connect-src 'self' https://www.gstatic.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://www.google.com https://www.recaptcha.net https://apis.google.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://www.recaptcha.net">
   <title>Ödev Takip</title>
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236b5ce7'/%3E%3Cpath d='M10 8h12a2 2 0 0 1 2 2v14a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 8 24V10a2 2 0 0 1 2-2Z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M11.5 14h9m-9 4h9m-9 4h5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261228-2">
 </head>
 
 <body>
@@ -63,7 +65,7 @@
             </svg>
           </span>
           <span class="landing-btn-text">
-            <span>Ödevleri gör</span>
+            <span>Ödevleri Gör</span>
           </span>
           <svg class="landing-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -140,9 +142,9 @@
         <div class="class-panel-meta">
           <h1 id="panel-title">Ödevler</h1>
           <div class="class-panel-stats">
-            <span id="panel-total-count">0 ödev</span>
+            <span id="panel-total-count">0 aktif</span>
             <span class="stat-dot" aria-hidden="true">•</span>
-            <span id="panel-upcoming-count">0 aktif / yaklaşan</span>
+            <span id="panel-upcoming-count">0 geçmiş</span>
           </div>
         </div>
       </div>
@@ -171,7 +173,8 @@
         <button type="button" id="tab-list" role="tab" aria-selected="false" aria-controls="list-view">Tüm
           Ödevler</button>
       </div>
-      <button type="button" class="secondary-btn past-toggle-btn" id="toggle-past-btn" aria-pressed="false">Geçmiş ödevleri göster (0)</button>
+      <button type="button" class="secondary-btn past-toggle-btn" id="toggle-past-btn" aria-pressed="false">Geçmiş
+        ödevleri göster (0)</button>
     </div>
 
     <div class="layout" id="calendar-view" role="tabpanel" aria-labelledby="tab-calendar" tabindex="0">
@@ -221,7 +224,7 @@
     </section>
   </main>
   <footer class="site-footer">© 2026 xevrado</footer>
-  
+
   <!-- Ortak Modal -->
   <div class="modal-backdrop" id="modal-backdrop" aria-hidden="true">
     <section class="modal" id="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -323,9 +326,11 @@
           <div class="feedback-notice" id="feedback-notice" role="note">
             <strong>Göndermeden önce bilmen gerekenler</strong>
             <ul>
-              <li>Ad-soyad, e-posta, telefon, şifre veya okul numarası gibi kişisel bilgilerini yazma; başkalarını hedef alan ya da rahatsız edici ifadeler kullanma.</li>
-              <li>Mesajlar tek yönlüdür; iletişim bilgisi alınmadığı için yanıt verilemez ve gönderdikten sonra düzenlenemez veya silinemez.</li>
-              <li>Hesap bilgin (ad/e-posta) eklenmez; yalnızca spam engelleme için anonim oturuma bağlı günlük 2 hak sayacı tutulur.</li>
+              <li>Ad-soyad, e-posta, telefon, şifre veya okul numarası gibi kişisel bilgilerinizi yazmayınız;
+                başkalarını hedef
+                alan ya da rahatsız edici ifadeler kullanmayınız.</li>
+              <li>Mesajlar tek yönlüdür; size dönüş yapılmayacaktır.</li>
+              <li>Gönderdiğiniz içerikler tarafımızca değerlendirilip sitemizi geliştirmek için kullanılabilir.</li>
             </ul>
           </div>
           <div class="form-grid">
@@ -344,13 +349,15 @@
                 <label for="feedback-message">Mesaj</label>
                 <span class="char-counter" id="feedback-char-count">0 / 1000</span>
               </div>
-              <textarea id="feedback-message" maxlength="1000" aria-describedby="feedback-notice feedback-char-count" placeholder="Geri bildirimin..." required></textarea>
+              <textarea id="feedback-message" maxlength="1000" aria-describedby="feedback-notice feedback-char-count"
+                placeholder="Geri bildirimin..." required></textarea>
             </div>
           </div>
         </div>
 
         <div id="feedback-confirm-step" hidden>
-          <p class="feedback-confirm-lead">Bu geri bildirimi göndermek istediğine emin misin? Gönderdikten sonra geri alamazsın.</p>
+          <p class="feedback-confirm-lead">Bu geri bildirimi göndermek istediğine emin misin? Gönderdikten sonra geri
+            alamazsın.</p>
           <div class="feedback-preview">
             <div class="feedback-preview-meta">
               <span class="feedback-preview-label">Kategori</span>
@@ -460,7 +467,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=20261228-2"></script>
 </body>
 
 </html>

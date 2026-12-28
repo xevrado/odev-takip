@@ -2,7 +2,7 @@
   "name": "odev-takip",
   "version": "1.0.0",
   "description": "Sınıfını seç, ödevleri takvimden takip et ve yaklaşan teslim tarihlerini kaçırma.",
-  "private": true
+  "private": true,
   "main": "app.js",
   "scripts": {
     "lint": "eslint app.js"
