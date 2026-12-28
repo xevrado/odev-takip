@@ -1,3 +1,9 @@
+/*
+ * Ödev Takip
+ * Telif Hakkı (C) 2026 xevrado
+ * Bu dosya GNU Affero General Public License v3.0 (AGPL-3.0-only) ile lisanslanmıştır.
+ */
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js";
 import {
