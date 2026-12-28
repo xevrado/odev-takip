@@ -9,6 +9,8 @@
       "firestore.rules",
       ".firebaserc",
       "*.md",
+      "LICENSE",
+      "LICENSE.*",
       "not.txt",
       "package.json",
       "package-lock.json",
