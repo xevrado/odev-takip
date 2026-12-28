@@ -1,14 +1,15 @@
 {
   "name": "odev-takip",
   "version": "1.0.0",
-  "description": "",
+  "description": "Sınıfını seç, ödevleri takvimden takip et ve yaklaşan teslim tarihlerini kaçırma.",
+  "private": true
   "main": "app.js",
   "scripts": {
     "lint": "eslint app.js"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "xevrado",
+  "license": "AGPL-3.0-only",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
