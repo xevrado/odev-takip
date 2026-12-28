@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="tr">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Ödev Takip uygulamasının çalışma biçimi, kullanım esasları, geri bildirim kuralları ve gizlilik bilgileri.">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'self'; form-action 'none';">
+  <title>Detaylar • Ödev Takip</title>
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111111'/%3E%3Cpath d='M10 8h12a2 2 0 0 1 2 2v14a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 8 24V10a2 2 0 0 1 2-2Z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M11.5 14h9m-9 4h9m-9 4h5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f7f7f7;
+      --ink: #111111;
+      --muted: #555555;
+      --subtle: #737373;
+      --line: #e2e2e2;
+      --line-strong: #111111;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.68 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--ink);
+      text-underline-offset: 3px;
+    }
+
+    a:hover {
+      color: var(--muted);
+    }
+
+    a:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: 3px;
+      border-radius: 4px;
+    }
+
+    .topbar {
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+    }
+
+    .topbar-inner {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      color: var(--ink);
+    }
+
+    .back-link svg {
+      width: 15px;
+      height: 15px;
+      flex: 0 0 15px;
+    }
+
+    .doc-label {
+      font-size: 12px;
+      color: var(--subtle);
+      letter-spacing: 0.02em;
+    }
+
+    main {
+      flex: 1 0 auto;
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 48px 24px 64px;
+    }
+
+    .page-header {
+      padding-bottom: 28px;
+      border-bottom: 2px solid var(--line-strong);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(30px, 5vw, 40px);
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      font-weight: 750;
+    }
+
+    .lead {
+      margin: 14px 0 0;
+      max-width: 600px;
+      color: var(--muted);
+      font-size: 15.5px;
+    }
+
+    .summary-strip {
+      margin: 28px 0 8px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .summary-item {
+      padding: 16px 18px;
+      border-right: 1px solid var(--line);
+    }
+
+    .summary-item:last-child {
+      border-right: 0;
+    }
+
+    .summary-item strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 2px;
+    }
+
+    .summary-item span {
+      display: block;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    section {
+      padding: 32px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    section:last-of-type {
+      border-bottom: 0;
+      padding-bottom: 8px;
+    }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: 19px;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+      font-weight: 700;
+    }
+
+    p {
+      margin: 0 0 14px;
+      color: var(--ink);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 20px;
+      display: grid;
+      gap: 9px;
+    }
+
+    li {
+      color: var(--ink);
+    }
+
+    .table-wrap {
+      margin-top: 16px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      text-align: left;
+    }
+
+    th,
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    th {
+      background: var(--surface);
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    td:first-child {
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .callout {
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-left: 3px solid var(--line-strong);
+      background: var(--surface);
+      font-size: 13.5px;
+      color: var(--ink);
+    }
+
+    .callout strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13.5px;
+    }
+
+    footer {
+      border-top: 1px solid var(--line);
+      background: var(--bg);
+    }
+
+    .footer-inner {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 20px 24px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--subtle);
+    }
+
+    @media (max-width: 640px) {
+      .topbar-inner {
+        padding: 14px 18px;
+      }
+
+      main {
+        padding: 32px 18px 48px;
+      }
+
+      .summary-strip {
+        grid-template-columns: 1fr;
+      }
+
+      .summary-item {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .summary-item:last-child {
+        border-bottom: 0;
+      }
+
+      section {
+        padding: 26px 0;
+      }
+
+      th,
+      td {
+        padding: 10px 12px;
+      }
+
+      td:first-child {
+        white-space: normal;
+      }
+
+      .footer-inner {
+        padding: 18px 18px 24px;
+      }
+    }
+
+    @media print {
+      body {
+        font-size: 11.5pt;
+        line-height: 1.5;
+      }
+
+      .topbar {
+        display: none;
+      }
+
+      main {
+        max-width: none;
+        padding: 0;
+      }
+
+      section {
+        padding: 16pt 0;
+        break-inside: avoid;
+      }
+
+      .summary-strip,
+      .table-wrap,
+      .callout {
+        break-inside: avoid;
+      }
+
+      footer {
+        border-top: 1px solid #ccc;
+      }
+
+      .footer-inner {
+        max-width: none;
+        padding: 10pt 0 0;
+      }
+
+      .footer-inner a {
+        display: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="m15 18-6-6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round" />
+        </svg>
+        Ödev Takip’e dön
+      </a>
+      <span class="doc-label">Bilgilendirme</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-header">
+      <h1>Detaylar</h1>
+      <p class="lead">
+        Ödev Takip, sınıf ve şube bazında güncel ödevlerin tek bir yerden kolayca takip edilmesi için hazırlanmış sade
+        bir web uygulamasıdır.
+      </p>
+    </div>
+
+    <div class="summary-strip" aria-label="Temel bilgiler">
+      <div class="summary-item">
+        <strong>Üyelik gerekmez</strong>
+        <span>Ödevleri görüntülemek için hesap oluşturmak veya giriş yapmak şart değildir.</span>
+      </div>
+      <div class="summary-item">
+        <strong>5–12. sınıflar</strong>
+        <span>A’dan F’ye kadar tüm şubeler için ayrı ödev panelleri bulunur.</span>
+      </div>
+      <div class="summary-item">
+        <strong>Son 14 gün arşiv</strong>
+        <span>Güncel ödevlerin yanında son 14 güne ait geçmiş kayıtlar da görülebilir.</span>
+      </div>
+    </div>
+
+    <section>
+      <h2>Kullanım ve görüntüleme</h2>
+      <p>
+        Ana ekrandan sınıf düzeyi ve şube seçildiğinde ilgili sınıfa özel ödev paneli açılır. İstenirse sınıf
+        panelinin bağlantısı kopyalanarak doğrudan sınıf gruplarında paylaşılabilir; bağlantıyı açan kişiler yeniden
+        seçim yapmadan doğrudan kendi sınıfının ekranına ulaşır.
+      </p>
+      <ul>
+        <li>Ödevler <strong>Takvim</strong> ve <strong>Tüm Ödevler</strong> (liste) olmak üzere iki farklı görünümde
+          incelenebilir.</li>
+        <li>Takvimde bir gün seçildiğinde o güne ait tüm ödevler ayrıntılarıyla görüntülenir.</li>
+        <li>Her ödev kartında ders adı, açıklama, teslim tarihi ve süre bilgisi yer alır. Dersler kolay ayırt
+          edilebilmesi için farklı renklerde gösterilir.</li>
+        <li>Bir ödev üzerinde değişiklik yapıldığında kartta “düzenlendi” ibaresi görünür.</li>
+        <li>Varsayılan olarak yalnızca güncel ve yaklaşan ödevler listelenir; geçmiş ödevler ayrı bir seçenekle
+          açılıp kapatılabilir.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Geçmiş ödevler ve saklama</h2>
+      <p>
+        Sınıf panelleri sade ve okunaklı kalması amacıyla yalnızca güncel ödevleri ve son 14 güne ait geçmiş ödevleri
+        gösterir.
+      </p>
+      <ul>
+        <li>Süresi dolmuş ödevler, paneldeki geçmiş ödevler düğmesi açıldığında “Süresi doldu” etiketiyle
+          görüntülenir.</li>
+        <li>14 günden daha eski ödevler ziyaretçi ekranlarında gösterilmez.</li>
+        <li>Bir sınıfta aynı anda en fazla 500 ödev kaydı listelenir.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Roller ve yetkiler</h2>
+      <p>
+        Ödev bilgilerinin doğru ve düzenli kalması için içerik ekleme ve düzenleme işlemleri yalnızca yetkili kişiler
+        tarafından gerçekleştirilir.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Rol</th>
+              <th scope="col">Yetkiler</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Ziyaretçi</td>
+              <td>Hesap oluşturmadan güncel ve son 14 güne ait ödevleri görüntüler, geri bildirim gönderebilir.</td>
+            </tr>
+            <tr>
+              <td>Editör</td>
+              <td>Davetle yetkilendirilmiş hesaptır. Yeni ödev ekleyebilir; yalnızca kendi eklediği ödevleri düzenleyip
+                silebilir.</td>
+            </tr>
+            <tr>
+              <td>Yönetici</td>
+              <td>Tüm ödevleri yönetebilir, editörleri davet edip yetkilerini düzenleyebilir ve gelen geri bildirimleri
+                inceler.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Geri bildirim kuralları</h2>
+      <p>
+        Uygulamayla ilgili hata bildirimi, öneri veya kullanım deneyimi görüşleri ana ekrandaki geri bildirim
+        alanından iletilebilir.
+      </p>
+      <ul>
+        <li>Bir kategori seçilerek en fazla 1000 karakter uzunluğunda mesaj gönderilebilir.</li>
+        <li>Mesajlara ad, e-posta veya başka bir hesap bilgisi eklenmez; iletişim bilgisi alınmadığı için geri
+          bildirimlere dönüş yapılmaz.</li>
+        <li>Gönderim öncesinde bir onay adımı gösterilir. Onaylanan mesajlar düzenlenemez ve geri alınamaz.</li>
+        <li>Kötüye kullanımı önlemek için kişi başına günlük <strong>2 geri bildirim</strong> sınırı uygulanır; yüksek
+          yoğunlukta geçici bekleme süresi devreye girebilir.</li>
+      </ul>
+      <div class="callout">
+        <strong>Kişisel bilgi uyarısı</strong>
+        Geri bildirim mesajlarında ad-soyad, e-posta, telefon numarası, şifre veya okul numarası gibi kişisel
+        bilgilerinizi paylaşmayınız ve saygılı bir dil kullanınız.
+      </div>
+    </section>
+
+    <section>
+      <h2>Gizlilik ve güvenlik</h2>
+      <ul>
+        <li>Ödevleri görüntülemek için kullanıcı hesabı veya kişisel bilgi istenmez.</li>
+        <li>Yetkisiz kişiler ödev ekleyemez, mevcut ödevleri değiştiremez veya silemez.</li>
+        <li>İstenmeyen otomatik gönderimleri azaltmak için ek güvenlik doğrulamaları uygulanır.</li>
+        <li>Ödevlerin ve geri bildirimlerin doğru tarihlerle eşleşmesi için cihazınızın tarih ve saat ayarlarının
+          otomatik olması önerilir.</li>
+        <li>Gönderilen geri bildirimler yalnızca uygulamayı geliştirmek ve sorunları gidermek amacıyla incelenir.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Lisans ve kullanım</h2>
+      <p>
+        Ödev Takip uygulaması GNU Affero General Public License v3.0 (AGPL-3.0-only) kapsamında sunulmaktadır.
+        Duyuru veya bilgilendirme amacıyla sınıf paneli bağlantıları serbestçe paylaşılabilir.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <span>© 2026 xevrado</span>
+      <a href="../">Ana sayfaya dön</a>
+    </div>
+  </footer>
+</body>
+
+</html>
