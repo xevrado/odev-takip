@@ -46,6 +46,12 @@ import {
     "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"
   ];
   const weekdays = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+  const feedbackCategoryLabels = {
+    bug: "Hata",
+    idea: "Öneri",
+    usability: "Kullanım deneyimi",
+    other: "Diğer"
+  };
 
   // Birbirinden ayırt edilebilen ders renk paletleri
   const subjectPalette = [
@@ -107,6 +113,7 @@ import {
   let selectedSection = "A";
   let shownMonth = new Date(today.getFullYear(), today.getMonth(), 1);
   let selectedDate = new Date(today);
+  let showPastHomework = false;
 
   let homework = [];
   let homeworkUnsubscribe = null;
@@ -126,6 +133,9 @@ import {
   let homeworkRequestToken = 0;
   let pendingAfterLogin = null; // "homework" | "admin" | null
   let lastTriggerEl = null;
+  let feedbackStep = "compose"; // compose | confirm
+  let feedbackSending = false;
+  let feedbackRequestToken = 0;
 
   let adminTab = "editors"; // editors | invites | feedback
   let adminEditors = [];
@@ -172,6 +182,14 @@ import {
   const feedbackMessage = $("feedback-message");
   const feedbackError = $("feedback-error");
   const feedbackSubmit = $("feedback-submit");
+  const feedbackComposeStep = $("feedback-compose-step");
+  const feedbackConfirmStep = $("feedback-confirm-step");
+  const feedbackComposeActions = $("feedback-compose-actions");
+  const feedbackConfirmActions = $("feedback-confirm-actions");
+  const feedbackCharCount = $("feedback-char-count");
+  const feedbackPreviewCategory = $("feedback-preview-category");
+  const feedbackPreviewMessage = $("feedback-preview-message");
+  const feedbackBack = $("feedback-back");
   const homeworkGrade = $("homework-grade");
   const homeworkSection = $("homework-section");
   const homeworkSubject = $("homework-subject");
@@ -285,6 +303,16 @@ import {
     return next;
   }
 
+  function pastCutoffKey() {
+    return dateKey(addDays(today, -14));
+  }
+
+  function computeHomeworkExpireAt(endKey) {
+    // Teslim gününün Türkiye saatiyle bitişinden 60 gün (yaklaşık 2 ay) sonrası
+    const [year, month, day] = endKey.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day + 61, -3, 0, 0, 0));
+  }
+
   function daysBetweenInclusive(startKey, endKey) {
     if (!isValidDate(startKey) || !isValidDate(endKey) || endKey < startKey) return 0;
     const toUtcDay = (key) => {
@@ -377,6 +405,10 @@ import {
     openAdminBtn.hidden = !isAdmin();
     userPill.hidden = !signedIn;
     $("open-modal").hidden = !isEditor();
+    const enterHomeworkLabel = document.querySelector("#enter-homework .landing-btn-text > span");
+    if (enterHomeworkLabel) {
+      enterHomeworkLabel.textContent = signedIn ? "Ödev ekle" : "Editör Girişi";
+    }
 
     if (signedIn) {
       userDisplay.textContent = currentUser.displayName || currentUser.email || "Hesap";
@@ -458,7 +490,7 @@ import {
         if (!(error instanceof URIError)) throw error;
         console.error("Sınıf bağlantısı çözümlenemedi.", error);
         history.replaceState(null, "", "#siniflar");
-        setServiceNotice("Sınıf bağlantısı geçersiz. Lütfen sınıfını yeniden seç.");
+        setServiceNotice("Sınıf bağlantısı geçersiz. Lütfen sınıfını yeniden seç.", "route");
         showClassesScreen();
         return;
       }
@@ -513,6 +545,7 @@ import {
     $("panel-title").textContent = "Ödevler";
 
     if (changedClass || !homeworkUnsubscribe) {
+      if (changedClass) showPastHomework = false;
       homework = [];
       subscribeClassHomework(grade, section);
     }
@@ -533,11 +566,12 @@ import {
     const myToken = homeworkSubToken;
     setServiceNotice(`${grade}-${section} sınıfı ödevleri yükleniyor...`, "homework");
 
-    // Composite index gerektirmeden sadece seçili sınıfın ödevlerini çeker
+    // Aktif ödevler + son 14 gün (daha eskisi firestore.rules ile ziyaretçilere kapalıdır)
     const q = query(
       collection(db, "homework"),
       where("grade", "==", grade),
       where("section", "==", section),
+      where("end", ">=", pastCutoffKey()),
       limit(500)
     );
 
@@ -564,11 +598,13 @@ import {
       console.error("Firestore sınıf ödevleri okunamadı.", error);
       const message = String(error.code || "").startsWith("app-check/")
         ? "Güvenlik doğrulaması başarısız. Okul ağı veya tarayıcı engeli varsa farklı bir ağ deneyip sayfayı yenile."
-        : error.code === "permission-denied"
-          ? "Ödevler yüklenemedi. Firestore okuma iznini veya sorgu sınırını kontrol et."
-          : error.code === "unavailable"
-            ? "Ödevler yüklenemedi. İnternet bağlantını kontrol edip tekrar dene."
-            : "Ödevler yüklenemedi. Biraz sonra tekrar dene.";
+        : error.code === "failed-precondition"
+          ? "Ödevler şu an yüklenemiyor. Firestore indeksi henüz hazır olmayabilir."
+          : error.code === "permission-denied"
+            ? "Ödevler yüklenemedi. Cihaz tarih/saatinin doğru olduğundan ve Firestore kurallarının yayımlandığından emin ol."
+            : error.code === "unavailable"
+              ? "Ödevler yüklenemedi. İnternet bağlantını kontrol edip tekrar dene."
+              : "Ödevler yüklenemedi. Biraz sonra tekrar dene.";
       setServiceNotice(message, "homework");
     });
   }
@@ -579,21 +615,40 @@ import {
     return homework.filter((item) => item.end >= todayStr);
   }
 
+  function recentPastHomework() {
+    const todayStr = dateKey(today);
+    const cutoffStr = pastCutoffKey();
+    return homework
+      .filter((item) => item.end < todayStr && item.end >= cutoffStr)
+      .sort((a, b) => {
+        if (a.end !== b.end) return b.end.localeCompare(a.end);
+        if (a.start !== b.start) return b.start.localeCompare(a.start);
+        return a.subject.localeCompare(b.subject, "tr-TR");
+      });
+  }
+
   function tasksOn(date) {
     const key = dateKey(date);
     const todayStr = dateKey(today);
+    const cutoffStr = pastCutoffKey();
     return homework.filter((item) =>
-      item.end >= todayStr && item.start <= key && item.end >= key
+      item.start <= key &&
+      item.end >= key &&
+      (item.end >= todayStr || (showPastHomework && item.end >= cutoffStr))
     );
   }
 
   function updatePanelStats() {
-    const todayStr = dateKey(today);
-    const currentHomework = visibleHomework();
-    const total = currentHomework.length;
-    const activeUpcoming = currentHomework.filter((item) => item.end >= todayStr).length;
-    $("panel-total-count").textContent = `${total} ödev`;
-    $("panel-upcoming-count").textContent = `${activeUpcoming} aktif / yaklaşan`;
+    const activeCount = visibleHomework().length;
+    const pastCount = recentPastHomework().length;
+    $("panel-total-count").textContent = `${activeCount} aktif / yaklaşan`;
+    $("panel-upcoming-count").textContent = `${pastCount} geçmiş (son 14 gün)`;
+    const pastBtn = $("toggle-past-btn");
+    pastBtn.textContent = showPastHomework
+      ? `Geçmiş ödevleri gizle (${pastCount})`
+      : `Geçmiş ödevleri göster (${pastCount})`;
+    pastBtn.setAttribute("aria-pressed", String(showPastHomework));
+    pastBtn.classList.toggle("active", showPastHomework);
   }
 
   function renderCalendar() {
@@ -625,9 +680,10 @@ import {
         if (key === todayStr) classes.push("today");
         if (key === selectedStr) classes.push("selected");
 
-        const labels = tasks.slice(0, 3).map((item) =>
-          `<span class="day-item" style="${subjectStyleAttr(item.subject)}" title="${escapeHtml(item.subject + ": " + item.description)}">${escapeHtml(item.subject)}</span>`
-        ).join("");
+        const labels = tasks.slice(0, 3).map((item) => {
+          const pastClass = item.end < todayStr ? " past" : "";
+          return `<span class="day-item${pastClass}" style="${subjectStyleAttr(item.subject)}" title="${escapeHtml(item.subject + ": " + item.description)}">${escapeHtml(item.subject)}</span>`;
+        }).join("");
         const more = tasks.length > 3 ? `<span class="more-items">+${tasks.length - 3} ödev</span>` : "";
         const countDot = tasks.length >= 2 ? `<span class="day-count-dot" title="${tasks.length} ödev">${tasks.length}</span>` : "";
         const cellTitle = tasks.length
@@ -667,6 +723,7 @@ import {
       ? formatDate(parseDate(item.start), { day: "numeric", month: "long" })
       : `${formatDate(parseDate(item.start), { day: "numeric", month: "short" })} – ${formatDate(parseDate(item.end), { day: "numeric", month: "short" })}`;
     const duration = formatDurationLabel(item.start, item.end);
+    const isPast = item.end < dateKey(today);
     const actions = canManageHomework(item) ? `
       <div class="task-actions">
         <button type="button" class="task-icon-btn" data-edit="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.subject)} ödevini düzenle" title="Düzenle">
@@ -679,10 +736,13 @@ import {
     ` : "";
 
     return `
-      <article class="task-card" style="${subjectStyleAttr(item.subject)}">
+      <article class="task-card${isPast ? " past" : ""}" style="${subjectStyleAttr(item.subject)}">
         <div class="task-top">
           <div>
-            <span class="subject-pill">${escapeHtml(item.subject)}</span>
+            <div class="task-pill-row">
+              <span class="subject-pill">${escapeHtml(item.subject)}</span>
+              ${isPast ? `<span class="past-tag">Süresi doldu</span>` : ""}
+            </div>
             <div class="task-meta">${escapeHtml(item.grade)}-${escapeHtml(item.section)} sınıfı${item.updatedAt ? " • düzenlendi" : ""}</div>
           </div>
           ${actions}
@@ -712,6 +772,7 @@ import {
   }
 
   function canManageHomework(item) {
+    if (!item) return false;
     return isAdmin() || Boolean(currentUser && isEditor() && item.createdBy === currentUser.uid);
   }
 
@@ -729,7 +790,7 @@ import {
             <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10h7m-7 4h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           </div>
           <strong>Bu gün için ödev yok</strong>
-          <span>${isEditor() ? "Aşağıdaki butonla bu güne ödev ekleyebilirsin." : "Başka bir gün seçerek kontrol edebilirsin."}</span>
+          <span>${!showPastHomework && dateKey(selectedDate) < dateKey(today) ? "Son 14 güne ait ödevleri görmek için üstteki \"Geçmiş ödevleri göster\" düğmesine basabilirsin." : (isEditor() ? "Aşağıdaki butonla bu güne ödev ekleyebilirsin." : "Başka bir gün seçerek kontrol edebilirsin.")}</span>
         </div>
       `;
       return;
@@ -742,25 +803,58 @@ import {
   function renderAllTasksList() {
     const container = $("all-tasks-container");
     const currentHomework = visibleHomework();
-    if (!currentHomework.length) {
+    const pastList = recentPastHomework();
+
+    if (!currentHomework.length && !(showPastHomework && pastList.length)) {
+      const pastHint = pastList.length
+        ? "Son 14 güne ait geçmiş ödevleri görmek için üstteki düğmeye basabilirsin."
+        : "Yeni ödev eklendiğinde burada listelenecek.";
       container.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon">
             <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10h7m-7 4h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           </div>
-          <strong>${escapeHtml(selectedGrade + "-" + selectedSection)} sınıfında henüz ödev yok</strong>
-          <span>Yeni ödev eklendiğinde burada listelenecek.</span>
+          <strong>${escapeHtml(selectedGrade + "-" + selectedSection)} sınıfında aktif ödev yok</strong>
+          <span>${pastHint}</span>
         </div>
       `;
       return;
     }
 
-    container.innerHTML = `
-      <div class="list-section">
-        <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">${currentHomework.length}</span></h3>
-        <div class="all-tasks-grid">${currentHomework.map(buildTaskCardHtml).join("")}</div>
-      </div>
-    `;
+    let html = "";
+    if (currentHomework.length) {
+      html += `
+        <div class="list-section">
+          <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">${currentHomework.length}</span></h3>
+          <div class="all-tasks-grid">${currentHomework.map(buildTaskCardHtml).join("")}</div>
+        </div>
+      `;
+    } else {
+      html += `
+        <div class="list-section">
+          <h3 class="list-section-title">Aktif ve Yaklaşan Ödevler <span class="count-badge">0</span></h3>
+          <p class="list-empty-note">Şu an aktif veya yaklaşan ödev yok.</p>
+        </div>
+      `;
+    }
+
+    if (showPastHomework) {
+      html += pastList.length
+        ? `
+          <div class="list-section">
+            <h3 class="list-section-title">Geçmiş Ödevler (Son 14 gün) <span class="count-badge">${pastList.length}</span></h3>
+            <div class="all-tasks-grid">${pastList.map(buildTaskCardHtml).join("")}</div>
+          </div>
+        `
+        : `
+          <div class="list-section">
+            <h3 class="list-section-title">Geçmiş Ödevler (Son 14 gün) <span class="count-badge">0</span></h3>
+            <p class="list-empty-note">Son 14 günde süresi dolmuş ödev bulunmuyor.</p>
+          </div>
+        `;
+    }
+
+    container.innerHTML = html;
     bindTaskCardActions(container);
   }
 
@@ -818,11 +912,49 @@ import {
     return current.some((value, index) => value !== homeworkFormInitial[index]);
   }
 
+  function isFeedbackFormDirty() {
+    if (feedbackForm.hidden) return false;
+    return Boolean(feedbackCategory.value || feedbackMessage.value.trim());
+  }
+
+  function updateFeedbackCharCount() {
+    const len = feedbackMessage.value.length;
+    feedbackCharCount.textContent = `${len} / 1000`;
+    feedbackCharCount.classList.toggle("near-limit", len >= 900);
+  }
+
+  function setFeedbackStep(step) {
+    feedbackStep = step;
+    const isConfirm = step === "confirm";
+    feedbackComposeStep.hidden = isConfirm;
+    feedbackComposeActions.hidden = isConfirm;
+    feedbackConfirmStep.hidden = !isConfirm;
+    feedbackConfirmActions.hidden = !isConfirm;
+  }
+
+  function resetFeedbackView() {
+    feedbackSending = false;
+    feedbackForm.reset();
+    feedbackPreviewCategory.textContent = "";
+    feedbackPreviewMessage.textContent = "";
+    feedbackSubmit.disabled = false;
+    feedbackSubmit.textContent = "Onayla ve gönder";
+    feedbackBack.disabled = false;
+    setError(feedbackError, "");
+    updateFeedbackCharCount();
+    setFeedbackStep("compose");
+  }
+
   function closeModal({ force = false } = {}) {
     if (!backdrop.classList.contains("open")) return;
-    if (!force && isHomeworkFormDirty() &&
-      !window.confirm("Kaydedilmemiş değişiklikler silinecek. Yine de kapatılsın mı?")) return;
+    if (!force) {
+      if (isHomeworkFormDirty() &&
+        !window.confirm("Kaydedilmemiş değişiklikler silinecek. Yine de kapatılsın mı?")) return;
+      if (isFeedbackFormDirty() &&
+        !window.confirm("Yazdığın geri bildirim gönderilmeden silinecek. Yine de kapatılsın mı?")) return;
+    }
     homeworkRequestToken += 1;
+    feedbackRequestToken += 1;
     backdrop.classList.remove("open");
     backdrop.setAttribute("aria-hidden", "true");
     pendingAfterLogin = null;
@@ -831,8 +963,7 @@ import {
     editingHomeworkId = null;
     homeworkFormInitial = null;
     unsubscribeAdminListeners();
-    feedbackForm.reset();
-    setError(feedbackError, "");
+    resetFeedbackView();
     if (lastTriggerEl && document.body.contains(lastTriggerEl) && !lastTriggerEl.closest("[hidden]")) {
       lastTriggerEl.focus();
     }
@@ -840,11 +971,11 @@ import {
   }
 
   function openFeedbackModal() {
-    feedbackForm.reset();
-    setError(feedbackError, "");
+    feedbackRequestToken += 1;
+    resetFeedbackView();
     showModalContainer("feedback", {
       title: "Geri Bildirim Merkezi",
-      subtitle: "Kategorinizi seçip bize durumu anlatın."
+      subtitle: "Kategorini seçip durumu kısaca anlat."
     });
     feedbackCategory.focus();
   }
@@ -1178,6 +1309,7 @@ import {
       currentUser = credentials.user;
       userRole = result.role;
       authReady = true;
+      setServiceNotice("", "auth");
       subscribeEditorRole(currentUser);
       loginForm.reset();
       updateAuthUI();
@@ -1288,6 +1420,7 @@ import {
 
       userRole = roleResult.role;
       authReady = true;
+      setServiceNotice("", "auth");
       subscribeEditorRole(currentUser);
       updateAuthUI();
       resetGoogleLinkState();
@@ -1587,12 +1720,6 @@ import {
     } else if (!adminFeedback.length) {
       adminFeedbackList.innerHTML = `<div class="empty-state"><strong>Henüz geri bildirim yok</strong></div>`;
     } else {
-      const categories = {
-        bug: "Hata",
-        idea: "Öneri",
-        usability: "Kullanım",
-        other: "Diğer"
-      };
       adminFeedbackList.innerHTML = adminFeedback.map((item) => {
         const createdAt = getTimestampMs(item.createdAt);
         const dateLabel = Number.isFinite(createdAt)
@@ -1601,7 +1728,7 @@ import {
         return `
           <article class="member-row feedback-row">
             <div class="member-info">
-              <div class="member-email">${escapeHtml(categories[item.category] || "Geri bildirim")}</div>
+              <div class="member-email">${escapeHtml(feedbackCategoryLabels[item.category] || "Geri bildirim")}</div>
               <p class="feedback-message">${escapeHtml(item.message)}</p>
               ${dateLabel ? `<div class="member-sub">${escapeHtml(dateLabel)}</div>` : ""}
             </div>
@@ -1669,6 +1796,10 @@ import {
       panelView = "list";
       renderPanel();
     });
+    $("toggle-past-btn").addEventListener("click", () => {
+      showPastHomework = !showPastHomework;
+      renderPanel();
+    });
 
     $("prev-month").addEventListener("click", () => {
       shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() - 1, 1);
@@ -1720,18 +1851,20 @@ import {
       trapFocus(event);
     });
     window.addEventListener("beforeunload", (event) => {
-      if (!isHomeworkFormDirty()) return;
+      if (!isHomeworkFormDirty() && !isFeedbackFormDirty()) return;
       event.preventDefault();
       event.returnValue = "";
     });
-    window.setInterval(() => {
-      if (refreshToday() && currentScreen === "panel") renderPanel();
-    }, 60_000);
-    window.addEventListener("focus", () => {
-      if (refreshToday() && currentScreen === "panel") renderPanel();
-    });
+    const handleDayRollover = () => {
+      if (refreshToday() && currentScreen === "panel") {
+        subscribeClassHomework(selectedGrade, selectedSection);
+        renderPanel();
+      }
+    };
+    window.setInterval(handleDayRollover, 60_000);
+    window.addEventListener("focus", handleDayRollover);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && refreshToday() && currentScreen === "panel") renderPanel();
+      if (!document.hidden) handleDayRollover();
     });
     for (const [tab, other] of [
       [$("tab-calendar"), $("tab-list")]
@@ -1793,18 +1926,27 @@ import {
       handleInteractiveSignIn(() => signInWithEmailAndPassword(auth, email, password));
     });
 
-    feedbackForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    async function submitFeedback() {
+      if (feedbackStep !== "confirm" || feedbackSending) return;
       setError(feedbackError, "");
       const category = feedbackCategory.value;
       const message = feedbackMessage.value.trim();
       if (!["bug", "idea", "usability", "other"].includes(category) ||
         !message || message.length > 1000) {
+        setFeedbackStep("compose");
+        modalTitle.textContent = "Geri Bildirim Merkezi";
+        modalSubtitle.textContent = "Kategorini seçip durumu kısaca anlat.";
+        modalSubtitle.hidden = false;
         setError(feedbackError, "Bir kategori seçip en fazla 1000 karakterlik bir mesaj yaz.");
         return;
       }
 
+      feedbackSending = true;
       feedbackSubmit.disabled = true;
+      feedbackBack.disabled = true;
+      feedbackSubmit.textContent = "Gönderiliyor...";
+      const requestToken = ++feedbackRequestToken;
+
       try {
         let anonymousUser = feedbackAuth.currentUser;
         if (!anonymousUser) {
@@ -1868,15 +2010,22 @@ import {
             feedbackId: feedbackRef.id
           });
         });
+
+        if (requestToken !== feedbackRequestToken) {
+          showToast("Geri bildirimin gönderildi. Teşekkürler!");
+          return;
+        }
         closeModal({ force: true });
         showToast("Geri bildirimin gönderildi. Teşekkürler!");
       } catch (error) {
         console.error("Beta geri bildirimi gönderilemedi.", error);
+        if (requestToken !== feedbackRequestToken) return;
         if (error.message === "feedback-user-limit-exceeded") {
-          setError(feedbackError, "Gönderim sınırına ulaştın. Daha sonra tekrar deneyebilirsin.");
-        } else if (error.message === "feedback-global-limit-exceeded" ||
-          error.code === "permission-denied") {
-          setError(feedbackError, "Teknik bir aksaklıktan dolayı geri bildirimizi alamıyoruz. Anlayışınız için teşekkürler!");
+          setError(feedbackError, "Günlük geri bildirim sınırına (2) ulaştın. Yarın tekrar deneyebilirsin.");
+        } else if (error.message === "feedback-global-limit-exceeded") {
+          setError(feedbackError, "Şu anda çok fazla geri bildirim geldiği için geçici olarak yeni gönderim alınamıyor. Biraz sonra tekrar dene.");
+        } else if (error.code === "permission-denied") {
+          setError(feedbackError, "Geri bildirim doğrulanamadı. Cihaz tarih/saatinin otomatik olduğundan emin olup tekrar dene.");
         } else if (error.code === "auth/operation-not-allowed") {
           setError(feedbackError, "Anonim giriş Firebase Console'da etkinleştirilmelidir.");
         } else if (String(error.code || "").startsWith("app-check/")) {
@@ -1885,9 +2034,55 @@ import {
           setError(feedbackError, "Geri bildirim gönderilemedi. Bağlantını kontrol edip tekrar dene.");
         }
       } finally {
-        feedbackSubmit.disabled = false;
+        if (requestToken === feedbackRequestToken) {
+          feedbackSending = false;
+          feedbackSubmit.disabled = false;
+          feedbackBack.disabled = false;
+          feedbackSubmit.textContent = "Onayla ve gönder";
+        }
       }
+    }
+
+    feedbackMessage.addEventListener("input", updateFeedbackCharCount);
+
+    feedbackForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (feedbackStep !== "compose" || feedbackSending) return;
+      setError(feedbackError, "");
+
+      const category = feedbackCategory.value;
+      const message = feedbackMessage.value.trim();
+      if (!["bug", "idea", "usability", "other"].includes(category) ||
+        !message || message.length > 1000) {
+        setError(feedbackError, "Bir kategori seçip en fazla 1000 karakterlik bir mesaj yaz.");
+        if (!["bug", "idea", "usability", "other"].includes(category)) {
+          feedbackCategory.focus();
+        } else {
+          feedbackMessage.focus();
+        }
+        return;
+      }
+
+      feedbackPreviewCategory.textContent = feedbackCategoryLabels[category];
+      feedbackPreviewMessage.textContent = message;
+      setFeedbackStep("confirm");
+      modalTitle.textContent = "Geri bildirimi onayla";
+      modalSubtitle.textContent = "Göndermeden önce yazdıklarını son kez kontrol et.";
+      modalSubtitle.hidden = false;
+      feedbackBack.focus();
     });
+
+    feedbackBack.addEventListener("click", () => {
+      if (feedbackSending) return;
+      setError(feedbackError, "");
+      setFeedbackStep("compose");
+      modalTitle.textContent = "Geri Bildirim Merkezi";
+      modalSubtitle.textContent = "Kategorini seçip durumu kısaca anlat.";
+      modalSubtitle.hidden = false;
+      feedbackMessage.focus();
+    });
+
+    feedbackSubmit.addEventListener("click", submitFeedback);
 
     // Ödev kaydetme / güncelleme
     homeworkForm.addEventListener("submit", async (event) => {
@@ -1906,6 +2101,14 @@ import {
         setError(formError, "Lütfen tüm alanları eksiksiz doldur.");
         return;
       }
+      if (subject.length > 50) {
+        setError(formError, "Ders adı en fazla 50 karakter olabilir.");
+        return;
+      }
+      if (description.length > 500) {
+        setError(formError, "Ödev açıklaması en fazla 500 karakter olabilir.");
+        return;
+      }
       if (!isValidDate(start) || !isValidDate(end)) {
         setError(formError, "Geçerli bir tarih seç. Ödev tarihleri 2000-2100 arasında olmalı.");
         return;
@@ -1922,10 +2125,16 @@ import {
         setError(formError, "Ödev kaydetmek için editör hesabıyla giriş yap.");
         return;
       }
-      if (editingHomeworkId &&
-        !canManageHomework(homework.find((item) => item.id === editingHomeworkId))) {
-        setError(formError, "Yalnızca kendi eklediğin ödevleri düzenleyebilirsin.");
-        return;
+      if (editingHomeworkId) {
+        const targetItem = homework.find((item) => item.id === editingHomeworkId);
+        if (!targetItem) {
+          setError(formError, "Düzenlediğin ödev artık bulunamıyor; listeyi kontrol et.");
+          return;
+        }
+        if (!canManageHomework(targetItem)) {
+          setError(formError, "Yalnızca kendi eklediğin ödevleri düzenleyebilirsin.");
+          return;
+        }
       }
 
       homeworkSubmit.disabled = true;
@@ -1940,6 +2149,7 @@ import {
             start,
             end,
             updatedBy: currentUser.uid,
+            expireAt: computeHomeworkExpireAt(end),
             updatedAt: serverTimestamp()
           });
           if (requestToken !== homeworkRequestToken) {
@@ -1958,6 +2168,7 @@ import {
             start,
             end,
             createdBy: currentUser.uid,
+            expireAt: computeHomeworkExpireAt(end),
             createdAt: serverTimestamp()
           });
           if (requestToken !== homeworkRequestToken) {

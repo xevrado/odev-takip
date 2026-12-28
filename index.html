@@ -6,8 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6fb">
   <meta name="description" content="Sınıfını seç, ödevleri takvimden takip et ve yaklaşan teslim tarihlerini kaçırma.">
-  <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' https://www.gstatic.com https://www.google.com https://www.recaptcha.net https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.gstatic.com; font-src 'self' data:; connect-src 'self' https://www.gstatic.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://www.google.com https://www.recaptcha.net https://apis.google.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://www.recaptcha.net">
   <title>Ödev Takip</title>
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236b5ce7'/%3E%3Cpath d='M10 8h12a2 2 0 0 1 2 2v14a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 8 24V10a2 2 0 0 1 2-2Z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M11.5 14h9m-9 4h9m-9 4h5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -99,7 +97,7 @@
       </span>
       <span class="landing-feedback-copy">
         <span>Geri Bildirim Gönder</span>
-        <small>Bize yardımcı olmak ister misiniz?</small>
+        <small>Görüşünü paylaşmak ister misin?</small>
       </span>
       <svg class="landing-feedback-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -173,6 +171,7 @@
         <button type="button" id="tab-list" role="tab" aria-selected="false" aria-controls="list-view">Tüm
           Ödevler</button>
       </div>
+      <button type="button" class="secondary-btn past-toggle-btn" id="toggle-past-btn" aria-pressed="false">Geçmiş ödevleri göster (0)</button>
     </div>
 
     <div class="layout" id="calendar-view" role="tabpanel" aria-labelledby="tab-calendar" tabindex="0">
@@ -320,26 +319,56 @@
       </form>
 
       <form id="feedback-form" hidden>
-        <div class="form-grid">
-          <div class="field full">
-            <label for="feedback-category">Kategori</label>
-            <select id="feedback-category" required>
-              <option value="">Kategori seç</option>
-              <option value="bug">Hata</option>
-              <option value="idea">Öneri</option>
-              <option value="usability">Kullanım deneyimi</option>
-              <option value="other">Diğer</option>
-            </select>
+        <div id="feedback-compose-step">
+          <div class="feedback-notice" id="feedback-notice" role="note">
+            <strong>Göndermeden önce bilmen gerekenler</strong>
+            <ul>
+              <li>Ad-soyad, e-posta, telefon, şifre veya okul numarası gibi kişisel bilgilerini yazma; başkalarını hedef alan ya da rahatsız edici ifadeler kullanma.</li>
+              <li>Mesajlar tek yönlüdür; iletişim bilgisi alınmadığı için yanıt verilemez ve gönderdikten sonra düzenlenemez veya silinemez.</li>
+              <li>Hesap bilgin (ad/e-posta) eklenmez; yalnızca spam engelleme için anonim oturuma bağlı günlük 2 hak sayacı tutulur.</li>
+            </ul>
           </div>
-          <div class="field full">
-            <label for="feedback-message">Mesaj</label>
-            <textarea id="feedback-message" maxlength="1000" placeholder="Geri bildirimin..." required></textarea>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="feedback-category">Kategori</label>
+              <select id="feedback-category" required>
+                <option value="">Kategori seç</option>
+                <option value="bug">Hata</option>
+                <option value="idea">Öneri</option>
+                <option value="usability">Kullanım deneyimi</option>
+                <option value="other">Diğer</option>
+              </select>
+            </div>
+            <div class="field full">
+              <div class="label-row">
+                <label for="feedback-message">Mesaj</label>
+                <span class="char-counter" id="feedback-char-count">0 / 1000</span>
+              </div>
+              <textarea id="feedback-message" maxlength="1000" aria-describedby="feedback-notice feedback-char-count" placeholder="Geri bildirimin..." required></textarea>
+            </div>
           </div>
         </div>
+
+        <div id="feedback-confirm-step" hidden>
+          <p class="feedback-confirm-lead">Bu geri bildirimi göndermek istediğine emin misin? Gönderdikten sonra geri alamazsın.</p>
+          <div class="feedback-preview">
+            <div class="feedback-preview-meta">
+              <span class="feedback-preview-label">Kategori</span>
+              <span class="subject-pill" id="feedback-preview-category"></span>
+            </div>
+            <p class="feedback-preview-message" id="feedback-preview-message"></p>
+          </div>
+        </div>
+
         <p class="form-error" id="feedback-error" role="alert" hidden></p>
-        <div class="modal-actions">
+
+        <div class="modal-actions" id="feedback-compose-actions">
           <button class="secondary-btn" id="cancel-feedback" type="button">Vazgeç</button>
-          <button class="primary-btn" id="feedback-submit" type="submit">Gönder</button>
+          <button class="primary-btn" id="feedback-continue" type="submit">Devam et</button>
+        </div>
+        <div class="modal-actions" id="feedback-confirm-actions" hidden>
+          <button class="secondary-btn" id="feedback-back" type="button">Geri dön</button>
+          <button class="primary-btn" id="feedback-submit" type="button">Onayla ve gönder</button>
         </div>
       </form>
 

@@ -60,6 +60,11 @@ service cloud.firestore {
       return turkeyHourFrom(request.time);
     }
 
+    function publicPastHomeworkCutoff() {
+      // Son 14 gün + saat/gece yarısı geçişi için 1 gün tolerans (15 * 24 = 360 saat)
+      return turkeyDateFrom(request.time - duration.value(360, 'h'));
+    }
+
     function hourlyFeedbackLimit() {
       return turkeyHour() < 6 ? 10 : 20;
     }
@@ -180,12 +185,12 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'grade', 'section', 'subject', 'description',
           'start', 'end', 'createdBy', 'createdAt',
-          'updatedBy', 'updatedAt'
+          'updatedBy', 'updatedAt', 'expireAt'
         ])
         && data.grade in ['5', '6', '7', '8', '9', '10', '11', '12']
         && data.section in ['A', 'B', 'C', 'D', 'E', 'F']
         && data.subject is string
-        && data.subject.matches('(?s).*\\S.*')
+        && data.subject.matches('.*\\S.*')
         && data.subject.size() > 0
         && data.subject.size() <= 50
         && data.description is string
@@ -196,7 +201,8 @@ service cloud.firestore {
         && validHomeworkDate(data.end)
         && data.end >= data.start
         && data.createdBy is string
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && (!('expireAt' in data) || data.expireAt is timestamp);
     }
 
     function hasMatchingInvite() {
@@ -237,7 +243,7 @@ service cloud.firestore {
         && data.role == matchingInvite().role
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
         && (!('note' in data) || (data.note is string && data.note.size() <= 80
-          && data.note == matchingInvite().get('note', '')))
+          && data.note == matchingInvite().get('note', '').trim()))
         && data.invitedBy == matchingInvite().invitedBy
         && data.joinedAt == request.time
         && !existsAfter(inviteDocPath(normalizedAuthEmail()));
@@ -255,8 +261,10 @@ service cloud.firestore {
     }
 
     match /homework/{homeworkId} {
-      allow get: if true;
-      allow list: if request.query.limit != null && request.query.limit <= 500;
+      allow get: if isEditor() || resource.data.end >= publicPastHomeworkCutoff();
+      allow list: if request.query.limit != null
+        && request.query.limit <= 500
+        && (isEditor() || resource.data.end >= publicPastHomeworkCutoff());
       allow create: if isEditor()
         && validHomework(request.resource.data)
         && !('updatedBy' in request.resource.data)

@@ -306,6 +306,45 @@ select:focus, input:focus, textarea:focus {
 .segmented button.active {
   color: var(--ink); background: #fff; box-shadow: 0 2px 6px rgba(25, 30, 52, .08);
 }
+.past-toggle-btn {
+  min-height: 36px;
+  padding: 0 13px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.past-toggle-btn.active {
+  color: var(--accent-dark);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.task-card.past {
+  opacity: .78;
+  background: #fafbfe;
+}
+.task-pill-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.past-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef0f6;
+  color: #646d82;
+  font-size: 10px;
+  font-weight: 700;
+}
+.day-item.past {
+  opacity: .62;
+  filter: saturate(.65);
+}
+.list-empty-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
 .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow-soft); }
@@ -521,6 +560,79 @@ select:focus, input:focus, textarea:focus {
 
 .modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
 .invite-actions { margin-top: 12px; }
+
+/* Geri Bildirim Bilgilendirme ve 2. Onay */
+.feedback-notice {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 11px;
+  background: #f7f8fc;
+  color: #4a536b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.feedback-notice strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.feedback-notice ul {
+  margin: 0;
+  padding-left: 17px;
+  display: grid;
+  gap: 4px;
+}
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.char-counter {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.char-counter.near-limit { color: var(--danger); }
+.feedback-confirm-lead {
+  margin: 0 0 12px;
+  color: #4f5870;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.feedback-preview {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fafbfe;
+}
+.feedback-preview-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.feedback-preview-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+.feedback-preview-message {
+  margin: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* Google ile Giriş */
 .google-btn {
