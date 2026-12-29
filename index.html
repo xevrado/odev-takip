@@ -154,7 +154,7 @@
             <path d="M9.5 14.5 14.5 9.5M8 10.5l-1.5 1.5a3.5 3.5 0 1 0 5 5L13 15.5m3-2 1.5-1.5a3.5 3.5 0 0 0-5-5L11 8.5"
               stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
-          Linki kopyala
+          Bağlantıyı kopyala
         </button>
         <button class="secondary-btn" id="switch-class-btn" type="button">Tüm sınıflar</button>
         <button class="primary-btn" id="open-modal" type="button">
@@ -176,7 +176,8 @@
       <button type="button" class="secondary-btn past-toggle-btn" id="toggle-past-btn" aria-pressed="false">Geçmiş
         ödevleri göster (0)</button>
     </div>
-    <section class="panel ongoing-panel" id="ongoing-panel" aria-label="Yarın teslim ve devam eden ödevler" hidden></section>
+    <section class="panel ongoing-panel" id="ongoing-panel" aria-label="Yarın teslim ve devam eden ödevler" hidden>
+    </section>
 
     <div class="layout" id="calendar-view" role="tabpanel" aria-labelledby="tab-calendar" tabindex="0">
       <section class="panel calendar-panel" aria-label="Sınıf ödev takvimi">
@@ -289,7 +290,7 @@
                 <button type="button" class="date-chip" data-quick-date="tomorrow">Yarın</button>
                 <button type="button" class="date-chip" data-quick-date="friday">Cuma</button>
                 <button type="button" class="date-chip" data-quick-date="monday">Pazartesi</button>
-                <button type="button" class="date-chip" data-quick-date="plus7">1 Haftalık</button>
+                <button type="button" class="date-chip" data-quick-date="plus7">1 hafta</button>
               </div>
               <div class="date-range-fields" id="date-range-fields">
                 <div>
@@ -327,7 +328,8 @@
           <div class="feedback-notice" id="feedback-notice" role="note">
             <strong>Göndermeden önce bilmen gerekenler</strong>
             <ul>
-              <li>Ad-soyad, e-posta, telefon, şifre veya okul numarası gibi kişisel bilgilerini yazma; başkalarını hedef alan ya da rahatsız edici ifadeler kullanma.</li>
+              <li>Ad-soyad, e-posta, telefon, şifre veya okul numarası gibi kişisel bilgilerini yazma; başkalarını hedef
+                alan ya da rahatsız edici ifadeler kullanma.</li>
               <li>Mesajlar tek yönlüdür; yanıt verilmez.</li>
               <li>Gönderdiğin geri bildirimler uygulamayı geliştirmek için incelenir.</li>
             </ul>
@@ -420,7 +422,7 @@
         <form class="invite-form-box" id="invite-form">
           <div class="invite-form-grid">
             <div class="field" id="invite-email-wrap">
-              <label for="invite-email">Editör e-postası</label>
+              <label for="invite-email">E-posta</label>
               <input id="invite-email" type="email" placeholder="ornek@gmail.com" required>
             </div>
             <div class="field" id="invite-role-wrap">

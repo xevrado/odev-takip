@@ -243,7 +243,7 @@ import {
   const adminFeedbackList = $("admin-feedback-list");
 
   if (appCheckInitError) {
-    setServiceNotice("Güvenlik doğrulaması başlatılamadı. Sayfayı yenilemeyi veya okul ağından farklı bir ağ kullanmayı dene.", "appCheck");
+    setServiceNotice("Güvenlik doğrulaması başlatılamadı. Sayfayı yenile veya başka bir ağ dene.", "appCheck");
   }
 
   function isEditor() {
@@ -736,11 +736,11 @@ import {
       if (myToken !== homeworkSubToken) return;
       console.error("Firestore sınıf ödevleri okunamadı.", error);
       const message = String(error.code || "").startsWith("app-check/")
-        ? "Güvenlik doğrulaması başarısız. Okul ağı veya tarayıcı engeli varsa farklı bir ağ deneyip sayfayı yenile."
+        ? "Güvenlik doğrulaması başarısız. Başka bir ağ deneyip sayfayı yenile."
         : error.code === "failed-precondition"
-          ? "Ödevler şu an yüklenemiyor. Firestore indeksi henüz hazır olmayabilir."
+          ? "Ödevler şu an yüklenemiyor. Biraz sonra tekrar dene."
           : error.code === "permission-denied"
-            ? "Ödevler yüklenemedi. Cihaz tarih/saatinin doğru olduğundan ve Firestore kurallarının yayımlandığından emin ol."
+            ? "Ödevler yüklenemedi. Cihazının tarih ve saat ayarını kontrol et."
             : error.code === "unavailable"
               ? "Ödevler yüklenemedi. İnternet bağlantını kontrol edip tekrar dene."
               : "Ödevler yüklenemedi. Biraz sonra tekrar dene.";
@@ -983,7 +983,6 @@ import {
     const range = item.start === item.end
       ? formatDate(parseDate(item.start), { day: "numeric", month: "long" })
       : `${formatDate(parseDate(item.start), { day: "numeric", month: "short" })} – ${formatDate(parseDate(item.end), { day: "numeric", month: "short" })}`;
-    const duration = formatDurationLabel(item.start, item.end);
     const isPast = item.end < dateKey(today);
     const todayStr = dateKey(today);
     const tomorrowStr = dateKey(addDays(today, 1));
@@ -1023,7 +1022,6 @@ import {
           </span>
           <span class="task-due-right">
             ${!isPast && !(groupRole === "due" && (item.end === todayStr || item.end === tomorrowStr)) ? `<span class="remaining-tag">${escapeHtml(relativeDueLabel(item))}</span>` : ""}
-            ${isMultiDayHomework(item) ? `<span class="duration-tag">Toplam ${escapeHtml(duration)}</span>` : ""}
           </span>
         </div>
       </article>
@@ -1334,7 +1332,7 @@ import {
       subtitle: "Kategorini seçip durumu kısaca anlat."
     });
     if (feedbackAppCheckInitError) {
-      setError(feedbackError, "Geri bildirim güvenlik doğrulaması başlatılamadı. Sayfayı yenilemeyi veya farklı bir ağ kullanmayı dene.");
+      setError(feedbackError, "Geri bildirim güvenlik doğrulaması başlatılamadı. Sayfayı yenile veya başka bir ağ dene.");
     }
     feedbackCategory.focus();
   }
@@ -1522,7 +1520,7 @@ import {
         : error.code === "not-found"
           ? "Ödev zaten silinmiş."
           : String(error.code || "").startsWith("app-check/")
-            ? "Güvenlik doğrulaması başarısız. Farklı bir ağ deneyip tekrar dene."
+            ? "Güvenlik doğrulaması başarısız. Başka bir ağ deneyip tekrar dene."
             : "Ödev silinemedi. Bağlantını kontrol edip tekrar dene.");
       if (buttonEl) buttonEl.disabled = false;
     }
@@ -1592,7 +1590,7 @@ import {
       userAssignedSection = extracted.section;
       if (changed && backdrop.classList.contains("open") && !homeworkForm.hidden) {
         closeModal({ force: true });
-        showToast("Editör yetkin veya sınıf ataman güncellendi.");
+        showToast("Yetkin veya sınıf ataman güncellendi.");
         return;
       }
       updateAuthUI();
@@ -1697,7 +1695,7 @@ import {
           googleLoginBtn.hidden = false;
           $("cancel-google-link").hidden = false;
           updateAuthUI();
-          setError(loginInfo, "E-posta henüz doğrulanmamış. Beklenen Google hesabını bağlamayı dene.");
+          setError(loginInfo, "E-posta adresin doğrulanmamış. Aynı e-postaya ait Google hesabını bağla.");
           return;
         }
         await signOut(auth);
@@ -1709,7 +1707,7 @@ import {
         updateAuthUI();
 
         if (result.reason === "unverified") {
-          setError(loginError, "E-posta adresin doğrulanmamış. Google ile giriş yap veya yöneticiden UID ile eklemesini iste.");
+          setError(loginError, "E-posta adresin doğrulanmamış. Google ile giriş yap veya yöneticiden destek iste.");
         } else {
           if (result.reason === "invite-missing-class") {
             setError(loginError, "Davetine henüz sınıf atanmamış. Yöneticiden davetini güncellemesini iste.");
@@ -1789,15 +1787,15 @@ import {
       } else if (error.code === "auth/popup-blocked") {
         setError(loginError, "Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.");
       } else if (error.code === "auth/operation-not-allowed") {
-        setError(loginError, "Bu giriş yöntemi Firebase Console'da henüz etkinleştirilmemiş.");
+        setError(loginError, "Bu giriş yöntemi şu an kullanılamıyor.");
       } else if (error.code === "auth/unauthorized-domain") {
-        setError(loginError, "Bu alan adı Firebase Authentication yetkili domain listesinde değil.");
+        setError(loginError, "Bu adresten giriş yapılamıyor.");
       } else if (["auth/invalid-credential", "auth/user-not-found", "auth/wrong-password"].includes(error.code)) {
         setError(loginError, "E-posta veya şifre hatalı.");
       } else if (error.code === "permission-denied") {
-        setError(loginError, "Yetki bilgileri okunamadı. Güncel Firestore kurallarının yayında olduğundan emin ol.");
+        setError(loginError, "Yetki bilgileri okunamadı. Biraz sonra tekrar dene.");
       } else {
-        setError(loginError, "Giriş yapılamadı. Bağlantını ve Firebase ayarlarını kontrol et.");
+        setError(loginError, "Giriş yapılamadı. Bağlantını kontrol edip tekrar dene.");
       }
     } finally {
       manualAuthFlow = false;
@@ -1809,7 +1807,7 @@ import {
   async function handleGoogleAccountLink() {
     if (!currentUser || !pendingGoogleLinkEmail) return;
     if (!pendingGoogleCredential) {
-      setError(loginError, "Google doğrulama bilgisi süresini doldurmuş. Google ile giriş işlemini yeniden başlat.");
+      setError(loginError, "Google doğrulama bilgisinin süresi dolmuş. Google ile giriş işlemini yeniden başlat.");
       return;
     }
     if (normalizeEmail(currentUser.email) !== pendingGoogleLinkEmail) {
@@ -1880,13 +1878,13 @@ import {
       console.error("Google hesabı bağlanamadı.", error);
       if (error.code === "auth/invalid-credential") {
         resetGoogleLinkState();
-        setError(loginError, "Google doğrulama bilgisi süresini doldurmuş. Google ile giriş işlemini yeniden başlat.");
+        setError(loginError, "Google doğrulama bilgisinin süresi dolmuş. Google ile giriş işlemini yeniden başlat.");
       } else if (error.code === "auth/operation-not-allowed") {
-        setError(loginError, "Google sağlayıcısı Firebase Console'da etkin değil.");
+        setError(loginError, "Google ile giriş şu an kullanılamıyor.");
       } else if (error.code === "auth/credential-already-in-use" || error.code === "auth/provider-already-linked") {
         setError(loginError, "Bu Google hesabı başka bir hesaba bağlı. Yönetici desteği al.");
       } else {
-        setError(loginError, "Google hesabı bağlanamadı. Bağlantını ve Firebase ayarlarını kontrol et.");
+        setError(loginError, "Google hesabı bağlanamadı. Bağlantını kontrol edip tekrar dene.");
       }
     } finally {
       manualAuthFlow = false;
@@ -1984,7 +1982,7 @@ import {
       adminEditorsLoadError = true;
       renderAdminLists();
       syncInviteSubmitState();
-      setError(adminError, "Editör listesi yüklenemedi. Firestore kurallarını kontrol et.");
+      setError(adminError, "Editör listesi yüklenemedi. Sayfayı yenile.");
     });
 
     adminInvitesUnsub = onSnapshot(collection(db, "editorInvites"), (snapshot) => {
@@ -2111,10 +2109,10 @@ import {
           try {
             await updateDoc(doc(db, "editors", uid), payload);
             setError(adminError, "");
-            showToast("Yetki seviyesi güncellendi.");
+            showToast("Yetki güncellendi.");
           } catch (error) {
             console.error("Rol güncellenemedi.", error);
-            setError(adminError, "Yetki seviyesi güncellenemedi.");
+            setError(adminError, "Yetki güncellenemedi.");
             renderAdminLists();
           } finally {
             sel.disabled = false;
@@ -2240,7 +2238,7 @@ import {
           try {
             await updateDoc(doc(db, "editorInvites", id), payload);
             setError(adminError, "");
-            showToast("Davet seviyesi güncellendi.");
+            showToast("Davet yetkisi güncellendi.");
           } catch (error) {
             console.error("Davet güncellenemedi.", error);
             setError(adminError, "Davet güncellenemedi.");
@@ -2523,7 +2521,7 @@ import {
         return;
       }
       if (feedbackAppCheckInitError) {
-        setError(feedbackError, "Geri bildirim güvenlik doğrulaması başlatılamadı. Sayfayı yenilemeyi veya farklı bir ağ kullanmayı dene.");
+        setError(feedbackError, "Geri bildirim güvenlik doğrulaması başlatılamadı. Sayfayı yenile veya başka bir ağ dene.");
         return;
       }
 
@@ -2611,11 +2609,11 @@ import {
         } else if (error.message === "feedback-global-limit-exceeded") {
           setError(feedbackError, "Şu anda çok fazla geri bildirim geldiği için geçici olarak yeni gönderim alınamıyor. Biraz sonra tekrar dene.");
         } else if (error.code === "permission-denied") {
-          setError(feedbackError, "Geri bildirim doğrulanamadı. Cihaz tarih/saatinin otomatik olduğundan emin olup tekrar dene.");
+          setError(feedbackError, "Geri bildirim doğrulanamadı. Cihazının tarih ve saatini otomatik ayarlayıp tekrar dene.");
         } else if (error.code === "auth/operation-not-allowed") {
-          setError(feedbackError, "Anonim giriş Firebase Console'da etkinleştirilmelidir.");
+          setError(feedbackError, "Geri bildirim şu an gönderilemiyor.");
         } else if (String(error.code || "").startsWith("app-check/")) {
-          setError(feedbackError, "Güvenlik doğrulaması başarısız. Farklı bir ağ deneyip tekrar dene.");
+          setError(feedbackError, "Güvenlik doğrulaması başarısız. Başka bir ağ deneyip tekrar dene.");
         } else {
           setError(feedbackError, "Geri bildirim gönderilemedi. Bağlantını kontrol edip tekrar dene.");
         }
@@ -2809,7 +2807,7 @@ import {
         console.error("Ödev kaydedilemedi.", error);
         if (requestToken === homeworkRequestToken) {
           setError(formError, String(error.code || "").startsWith("app-check/")
-            ? "Güvenlik doğrulaması başarısız. Farklı bir ağ deneyip tekrar dene."
+            ? "Güvenlik doğrulaması başarısız. Başka bir ağ deneyip tekrar dene."
             : error.code === "permission-denied"
               ? "Bu ödevi kaydetme iznin yok. Yalnızca kendi ödevlerini düzenleyebilirsin."
               : error.code === "not-found"
@@ -2942,7 +2940,7 @@ import {
       console.error("Yetki durumu kontrol edilemedi.", error);
       setServiceNotice(error.code === "unavailable"
         ? "Yetki durumu okunamadı. İnternet bağlantını kontrol edip sayfayı yenile."
-        : "Yetki durumu okunamadı. Firestore kurallarının yayımlandığını kontrol et.");
+        : "Yetki durumu okunamadı. Biraz sonra tekrar dene.");
     }
 
     authReady = true;
