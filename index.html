@@ -11,7 +11,7 @@
   <title>Ödev Takip</title>
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236b5ce7'/%3E%3Cpath d='M10 8h12a2 2 0 0 1 2 2v14a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 8 24V10a2 2 0 0 1 2-2Z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M11.5 14h9m-9 4h9m-9 4h5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css?v=20261229-1">
+  <link rel="stylesheet" href="./styles.css?v=20261229-4">
 </head>
 
 <body>
@@ -176,6 +176,7 @@
       <button type="button" class="secondary-btn past-toggle-btn" id="toggle-past-btn" aria-pressed="false">Geçmiş
         ödevleri göster (0)</button>
     </div>
+    <section class="panel ongoing-panel" id="ongoing-panel" aria-label="Yarın teslim ve devam eden ödevler" hidden></section>
 
     <div class="layout" id="calendar-view" role="tabpanel" aria-labelledby="tab-calendar" tabindex="0">
       <section class="panel calendar-panel" aria-label="Sınıf ödev takvimi">
@@ -213,7 +214,7 @@
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
           </svg>
-          Bu güne ödev ekle
+          Seçili güne ödev ekle
         </button>
       </aside>
     </div>
@@ -286,17 +287,17 @@
               <div class="date-chips" aria-label="Hızlı tarih seçimleri">
                 <button type="button" class="date-chip" data-quick-date="today">Bugün</button>
                 <button type="button" class="date-chip" data-quick-date="tomorrow">Yarın</button>
-                <button type="button" class="date-chip" data-quick-date="friday">Bu Cuma</button>
+                <button type="button" class="date-chip" data-quick-date="friday">Cuma</button>
                 <button type="button" class="date-chip" data-quick-date="monday">Pazartesi</button>
                 <button type="button" class="date-chip" data-quick-date="plus7">1 Haftalık</button>
               </div>
               <div class="date-range-fields" id="date-range-fields">
                 <div>
-                  <label class="sub-label" for="homework-start" id="homework-start-label">Başlangıç günü</label>
+                  <label class="sub-label" for="homework-start" id="homework-start-label">Başlangıç tarihi</label>
                   <input id="homework-start" type="date" min="2000-01-01" max="2100-12-31" required>
                 </div>
                 <div id="homework-end-wrap">
-                  <label class="sub-label" for="homework-end">Son teslim günü</label>
+                  <label class="sub-label" for="homework-end">Son teslim tarihi</label>
                   <input id="homework-end" type="date" min="2000-01-01" max="2100-12-31" required>
                 </div>
               </div>
@@ -311,7 +312,7 @@
         <div class="check-row" id="keep-open-row">
           <label class="keep-open-label">
             <input type="checkbox" id="keep-modal-open">
-            <span>Kaydettikten sonra aynı sınıf/güne yeni ödev ekle</span>
+            <span>Kaydettikten sonra yeni ödev eklemeye devam et</span>
           </label>
         </div>
         <p class="form-error" id="form-error" role="alert" hidden></p>
@@ -326,11 +327,9 @@
           <div class="feedback-notice" id="feedback-notice" role="note">
             <strong>Göndermeden önce bilmen gerekenler</strong>
             <ul>
-              <li>Ad-soyad, e-posta, telefon, şifre veya okul numarası gibi kişisel bilgilerinizi yazmayınız;
-                başkalarını hedef
-                alan ya da rahatsız edici ifadeler kullanmayınız.</li>
-              <li>Mesajlar tek yönlüdür; size dönüş yapılmayacaktır.</li>
-              <li>Gönderdiğiniz içerikler tarafımızca değerlendirilip sitemizi geliştirmek için kullanılabilir.</li>
+              <li>Ad-soyad, e-posta, telefon, şifre veya okul numarası gibi kişisel bilgilerini yazma; başkalarını hedef alan ya da rahatsız edici ifadeler kullanma.</li>
+              <li>Mesajlar tek yönlüdür; yanıt verilmez.</li>
+              <li>Gönderdiğin geri bildirimler uygulamayı geliştirmek için incelenir.</li>
             </ul>
           </div>
           <div class="form-grid">
@@ -446,7 +445,7 @@
           </div>
           <p class="form-error" id="admin-error" role="alert" hidden></p>
           <div class="modal-actions invite-actions">
-            <button class="primary-btn" id="invite-submit" type="submit" disabled>Davet gönder</button>
+            <button class="primary-btn" id="invite-submit" type="submit" disabled>Davet oluştur</button>
           </div>
         </form>
 
@@ -456,7 +455,7 @@
           <button type="button" class="admin-tab" id="admin-tab-invites" role="tab" aria-selected="false"
             aria-controls="admin-invites-list">Bekleyen Davetler (0)</button>
           <button type="button" class="admin-tab" id="admin-tab-feedback" role="tab" aria-selected="false"
-            aria-controls="admin-feedback-list">Beta Geri Bildirimleri (0)</button>
+            aria-controls="admin-feedback-list">Geri Bildirimler (0)</button>
         </div>
 
         <div class="member-list" id="admin-editors-list" role="tabpanel" aria-labelledby="admin-tab-editors"
@@ -475,7 +474,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=20261229-2"></script>
+  <script type="module" src="./app.js?v=20261229-4"></script>
 </body>
 
 </html>

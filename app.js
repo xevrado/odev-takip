@@ -78,6 +78,7 @@ import {
   const firebaseApp = initializeApp(firebaseConfig);
   const appCheckSiteKey = "6Lc18k4uAAAAADNliuN3Cmm5e4RwAO_1Ve9jyB7C";
   let appCheckInitError = null;
+  let feedbackAppCheckInitError = null;
   try {
     initializeAppCheck(firebaseApp, {
       provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
@@ -95,7 +96,7 @@ import {
     });
   } catch (error) {
     console.error("Anonim geri bildirim App Check başlatılamadı.", error);
-    appCheckInitError = appCheckInitError || error;
+    feedbackAppCheckInitError = error;
   }
   const auth = getAuth(firebaseApp);
   const feedbackAuth = getAuth(feedbackFirebaseApp);
@@ -115,6 +116,9 @@ import {
   let shownMonth = new Date(today.getFullYear(), today.getMonth(), 1);
   let selectedDate = new Date(today);
   let showPastHomework = false;
+  let showAllOngoing = false;
+  let highlightedHomeworkId = null;
+  let pinnedHomeworkId = null;
 
   let homework = [];
   let homeworkUnsubscribe = null;
@@ -175,6 +179,7 @@ import {
   const userRoleChip = $("user-role-chip");
 
   const backdrop = $("modal-backdrop");
+  const ongoingPanel = $("ongoing-panel");
   const modalDialog = $("modal-dialog");
   const modalTitle = $("modal-title");
   const modalSubtitle = $("modal-subtitle");
@@ -406,6 +411,62 @@ import {
     return a.id.localeCompare(b.id);
   }
 
+  function isMultiDayHomework(item) {
+    return Boolean(item && item.start < item.end);
+  }
+
+  function compareByDueDate(a, b) {
+    if (a.end !== b.end) return a.end.localeCompare(b.end);
+    if (a.start !== b.start) return a.start.localeCompare(b.start);
+    return compareHomework(a, b);
+  }
+
+  function relativeDueLabel(item) {
+    const todayStr = dateKey(today);
+    if (item.end < todayStr) return "Süresi doldu";
+    const remaining = daysBetweenInclusive(todayStr, item.end) - 1;
+    if (remaining <= 0) return "Bugün son gün";
+    if (remaining === 1) return "Yarın teslim";
+    return `${remaining} gün kaldı`;
+  }
+
+  function ongoingMultiDayHomework() {
+    const todayStr = dateKey(today);
+    const tomorrowStr = dateKey(addDays(today, 1));
+    return homework
+      .filter((item) =>
+        isMultiDayHomework(item) &&
+        item.start <= todayStr &&
+        item.end > tomorrowStr
+      )
+      .sort(compareByDueDate);
+  }
+
+  function tomorrowDueHomework() {
+    const tomorrowStr = dateKey(addDays(today, 1));
+    return homework
+      .filter((item) => item.end === tomorrowStr)
+      .sort(compareByDueDate);
+  }
+
+  function dayBucketsFor(key) {
+    const todayStr = dateKey(today);
+    const cutoffStr = pastCutoffKey();
+    const allowed = homework.filter((item) =>
+      item.end >= todayStr || (showPastHomework && item.end >= cutoffStr)
+    );
+    const dueItems = allowed
+      .filter((item) => item.end >= todayStr && item.end === key)
+      .sort(compareByDueDate);
+    const ongoingItems = allowed
+      .filter((item) => item.end >= todayStr && item.start <= key && item.end > key)
+      .sort(compareByDueDate);
+    const pastItems = allowed
+      .filter((item) => item.end < todayStr && item.start <= key && item.end >= key)
+      .sort((a, b) => compareByDueDate(b, a));
+    return { dueItems, ongoingItems, pastItems };
+  }
+
   function parseClassCode(raw) {
     if (!raw || typeof raw !== "string") return null;
     const match = raw.trim().toUpperCase().match(/^(\d{1,2})[-_\s]?([A-F])$/);
@@ -450,7 +511,7 @@ import {
     const enterHomeworkLabel = document.querySelector("#enter-homework .landing-btn-text > span");
     if (enterHomeworkLabel) {
       enterHomeworkLabel.textContent = signedIn
-        ? (isAdmin() ? "Ödev ekle" : (assignedClassLabel() ? `${assignedClassLabel()} Ödev Ekle` : "Sınıf atanmadı"))
+        ? (isAdmin() ? "Ödev ekle" : (assignedClassLabel() ? `Ödev ekle (${assignedClassLabel()})` : "Sınıf atanmadı"))
         : "Editör Girişi";
     }
     if (enterHomework) enterHomework.disabled = editorWithoutClass;
@@ -462,8 +523,8 @@ import {
         userRoleChip.className = "role-chip admin";
       } else if (isEditor()) {
         userRoleChip.textContent = hasValidAssignedClass()
-          ? `${assignedClassLabel()} Editör`
-          : "Sınıf bekleniyor";
+          ? `${assignedClassLabel()} Editörü`
+          : "Sınıf atanmadı";
         userRoleChip.className = "role-chip editor";
       }
       if (editorWithoutClass) {
@@ -618,7 +679,12 @@ import {
     $("panel-title").textContent = "Ödevler";
 
     if (changedClass || !homeworkUnsubscribe) {
-      if (changedClass) showPastHomework = false;
+      if (changedClass) {
+        showPastHomework = false;
+        showAllOngoing = false;
+        highlightedHomeworkId = null;
+        pinnedHomeworkId = null;
+      }
       homework = [];
       subscribeClassHomework(grade, section);
     }
@@ -700,17 +766,6 @@ import {
       });
   }
 
-  function tasksOn(date) {
-    const key = dateKey(date);
-    const todayStr = dateKey(today);
-    const cutoffStr = pastCutoffKey();
-    return homework.filter((item) =>
-      item.start <= key &&
-      item.end >= key &&
-      (item.end >= todayStr || (showPastHomework && item.end >= cutoffStr))
-    );
-  }
-
   function updatePanelStats() {
     const activeCount = visibleHomework().length;
     const pastCount = recentPastHomework().length;
@@ -724,6 +779,122 @@ import {
     pastBtn.classList.toggle("active", showPastHomework);
   }
 
+  function applyRangeHighlight(homeworkId) {
+    highlightedHomeworkId = homeworkId || null;
+    const grid = $("calendar-grid");
+    if (grid) {
+      grid.querySelectorAll(".day.range-active, .day.range-start, .day.range-end").forEach((cell) => {
+        cell.classList.remove("range-active", "range-start", "range-end");
+      });
+    }
+    ongoingPanel.querySelectorAll(".ongoing-chip.active").forEach((el) => {
+      el.classList.remove("active");
+    });
+    if (!highlightedHomeworkId) return;
+    const item = homework.find((h) => h.id === highlightedHomeworkId);
+    if (!item) {
+      highlightedHomeworkId = null;
+      if (pinnedHomeworkId === homeworkId) pinnedHomeworkId = null;
+      return;
+    }
+    if (grid) {
+      grid.querySelectorAll(".day").forEach((cell) => {
+        const key = cell.dataset.date;
+        if (key >= item.start && key <= item.end) {
+          cell.classList.add("range-active");
+          if (key === item.start) cell.classList.add("range-start");
+          if (key === item.end) cell.classList.add("range-end");
+        }
+      });
+    }
+    ongoingPanel.querySelectorAll("[data-ongoing-id]").forEach((el) => {
+      if (el.dataset.ongoingId === item.id) el.classList.add("active");
+    });
+  }
+
+  function renderOngoingPanel() {
+    if (currentScreen !== "panel" || panelView !== "calendar") {
+      ongoingPanel.hidden = true;
+      return;
+    }
+    const tomorrowItems = tomorrowDueHomework();
+    const ongoingItems = ongoingMultiDayHomework();
+    if (!tomorrowItems.length && !ongoingItems.length) {
+      ongoingPanel.hidden = true;
+      ongoingPanel.innerHTML = "";
+      return;
+    }
+    ongoingPanel.hidden = false;
+    const visibleOngoingItems = showAllOngoing ? ongoingItems : ongoingItems.slice(0, 3);
+    ongoingPanel.innerHTML = `
+      ${tomorrowItems.length ? `
+        <div class="ongoing-group">
+          <div class="ongoing-head">
+            <h2 class="ongoing-title">Yarın teslim <span class="count-badge">${tomorrowItems.length}</span></h2>
+          </div>
+          <div class="ongoing-list">
+            ${tomorrowItems.map((item) => `
+              <button type="button" class="ongoing-chip due-tomorrow" data-ongoing-id="${escapeHtml(item.id)}" style="${subjectStyleAttr(item.subject)}">
+                <span class="ongoing-subject">${escapeHtml(item.subject)}</span>
+                ${isMultiDayHomework(item) ? `<span class="ongoing-range">${formatDate(parseDate(item.start), { day: "numeric", month: "short" })} – ${formatDate(parseDate(item.end), { day: "numeric", month: "short" })}</span>` : ""}
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+      ${ongoingItems.length ? `
+        <div class="ongoing-group">
+          <div class="ongoing-head">
+            <h2 class="ongoing-title">Devam eden ödevler <span class="count-badge">${ongoingItems.length}</span></h2>
+            ${ongoingItems.length > 3 ? `<button type="button" class="ongoing-toggle" id="toggle-ongoing-btn">${showAllOngoing ? "Daha az göster" : `Tümünü göster (${ongoingItems.length})`}</button>` : ""}
+          </div>
+          <div class="ongoing-list">
+            ${visibleOngoingItems.map((item) => `
+              <button type="button" class="ongoing-chip" data-ongoing-id="${escapeHtml(item.id)}" style="${subjectStyleAttr(item.subject)}">
+            <span class="ongoing-subject">${escapeHtml(item.subject)}</span>
+            <span class="ongoing-range">${formatDate(parseDate(item.start), { day: "numeric", month: "short" })} – ${formatDate(parseDate(item.end), { day: "numeric", month: "short" })}</span>
+            <span class="ongoing-due-pill">${escapeHtml(relativeDueLabel(item))}</span>
+          </button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    `;
+
+    ongoingPanel.querySelectorAll("[data-ongoing-id]").forEach((chip) => {
+      chip.addEventListener("mouseenter", () => applyRangeHighlight(chip.dataset.ongoingId));
+      chip.addEventListener("focus", () => applyRangeHighlight(chip.dataset.ongoingId));
+      chip.addEventListener("mouseleave", () => applyRangeHighlight(pinnedHomeworkId));
+      chip.addEventListener("blur", () => applyRangeHighlight(pinnedHomeworkId));
+      chip.addEventListener("click", () => {
+        const item = homework.find((h) => h.id === chip.dataset.ongoingId);
+        if (!item) return;
+        if (pinnedHomeworkId === item.id) {
+          pinnedHomeworkId = null;
+          highlightedHomeworkId = null;
+          applyRangeHighlight(null);
+          return;
+        }
+        pinnedHomeworkId = item.id;
+        highlightedHomeworkId = item.id;
+        selectedDate = parseDate(item.end);
+        shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
+        renderCalendar();
+        renderAgenda();
+        applyRangeHighlight(item.id);
+      });
+    });
+
+    const toggleBtn = $("toggle-ongoing-btn");
+    if (toggleBtn) {
+      toggleBtn.addEventListener("click", () => {
+        showAllOngoing = !showAllOngoing;
+        renderOngoingPanel();
+        applyRangeHighlight(highlightedHomeworkId || pinnedHomeworkId);
+      });
+    }
+  }
+
   function renderCalendar() {
     refreshToday();
     $("month-title").textContent = `${monthNames[shownMonth.getMonth()]} ${shownMonth.getFullYear()}`;
@@ -731,9 +902,11 @@ import {
       shownMonth.getMonth() === today.getMonth();
     const grid = $("calendar-grid");
     const first = new Date(shownMonth.getFullYear(), shownMonth.getMonth(), 1);
+    const last = new Date(shownMonth.getFullYear(), shownMonth.getMonth() + 1, 0);
     const mondayOffset = (first.getDay() + 6) % 7;
     const gridStart = new Date(first);
     gridStart.setDate(first.getDate() - mondayOffset);
+    const totalWeeks = Math.ceil((mondayOffset + last.getDate()) / 7);
     const todayStr = dateKey(today);
     const selectedStr = dateKey(selectedDate);
 
@@ -741,35 +914,44 @@ import {
       weekdays.map((day) => `<div class="weekday" role="columnheader">${day}</div>`).join("") +
       `</div>`;
 
-    for (let week = 0; week < 6; week += 1) {
+    for (let week = 0; week < totalWeeks; week += 1) {
       html += `<div class="calendar-row" role="row">`;
       for (let dayIdx = 0; dayIdx < 7; dayIdx += 1) {
         const index = week * 7 + dayIdx;
         const date = addDays(gridStart, index);
         const key = dateKey(date);
-        const tasks = tasksOn(date);
+        const { dueItems, ongoingItems, pastItems } = dayBucketsFor(key);
+        const pastDueItems = pastItems.filter((item) => item.end === key);
+        const cellLabelItems = dueItems.concat(pastDueItems);
         const classes = ["day"];
         if (date.getMonth() !== shownMonth.getMonth()) classes.push("outside");
         if (key === todayStr) classes.push("today");
         if (key === selectedStr) classes.push("selected");
 
-        const labels = tasks.slice(0, 3).map((item) => {
+        const labels = cellLabelItems.slice(0, 3).map((item) => {
           const pastClass = item.end < todayStr ? " past" : "";
-          return `<span class="day-item${pastClass}" style="${subjectStyleAttr(item.subject)}" title="${escapeHtml(item.subject + ": " + item.description)}">${escapeHtml(item.subject)}</span>`;
+          const dueEndClass = isMultiDayHomework(item) && item.end === key ? " due-end" : "";
+          return `<span class="day-item${pastClass}${dueEndClass}" style="${subjectStyleAttr(item.subject)}" title="${escapeHtml(item.subject + ": " + item.description)}"><span class="day-item-text">${escapeHtml(item.subject)}</span>${dueEndClass ? `<span class="day-item-badge">son</span>` : ""}</span>`;
         }).join("");
-        const more = tasks.length > 3 ? `<span class="more-items">+${tasks.length - 3} ödev</span>` : "";
-        const countDot = tasks.length >= 2 ? `<span class="day-count-dot" title="${tasks.length} ödev">${tasks.length}</span>` : "";
-        const cellTitle = tasks.length
-          ? `${formatDate(date, { dateStyle: "full" })}\n${tasks.map((t) => "• " + t.subject).join("\n")}`
+        const more = cellLabelItems.length > 3 ? `<span class="more-items">+${cellLabelItems.length - 3} ödev</span>` : "";
+        const countDot = cellLabelItems.length >= 2 ? `<span class="day-count-dot" title="${cellLabelItems.length} ödev">${cellLabelItems.length}</span>` : "";
+        const dots = cellLabelItems.slice(0, 4).map((item) =>
+          `<span class="day-dot${isMultiDayHomework(item) ? " dot-end" : ""}${item.end < todayStr ? " past" : ""}" style="${subjectStyleAttr(item.subject)}"></span>`
+        ).join("") + (cellLabelItems.length > 4 ? `<span class="more-dots">+${cellLabelItems.length - 4}</span>` : "");
+        const titleLines = cellLabelItems.map((item) => `• ${item.subject}`);
+        if (ongoingItems.length) titleLines.push(`${ongoingItems.length} devam eden ödev`);
+        const cellTitle = titleLines.length
+          ? `${formatDate(date, { dateStyle: "full" })}\n${titleLines.join("\n")}`
           : formatDate(date, { dateStyle: "full" });
 
         html += `
-          <button type="button" class="${classes.join(" ")}" role="gridcell" data-date="${key}" title="${escapeHtml(cellTitle)}" aria-label="${escapeHtml(formatDate(date, { dateStyle: "full" }) + (tasks.length ? ", " + tasks.length + " ödev" : ""))}" aria-selected="${key === selectedStr}">
+          <button type="button" class="${classes.join(" ")}" role="gridcell" data-date="${key}" title="${escapeHtml(cellTitle)}" aria-label="${escapeHtml(formatDate(date, { dateStyle: "full" }) + (cellLabelItems.length ? ", " + cellLabelItems.length + " teslim" : "") + (ongoingItems.length ? ", " + ongoingItems.length + " devam eden ödev" : ""))}" aria-selected="${key === selectedStr}">
             <span class="day-top-row">
               <span class="day-number">${date.getDate()}</span>
               ${countDot}
             </span>
             <span class="day-items">${labels}${more}</span>
+            <span class="day-dots">${dots}</span>
           </button>
         `;
       }
@@ -780,6 +962,8 @@ import {
     grid.querySelectorAll(".day").forEach((btn) => {
       btn.addEventListener("click", () => {
         const selectedKey = btn.dataset.date;
+        pinnedHomeworkId = null;
+        highlightedHomeworkId = null;
         selectedDate = parseDate(selectedKey);
         if (selectedDate.getMonth() !== shownMonth.getMonth() || selectedDate.getFullYear() !== shownMonth.getFullYear()) {
           shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
@@ -789,14 +973,20 @@ import {
         renderAgenda();
       });
     });
+    if (pinnedHomeworkId || highlightedHomeworkId) {
+      applyRangeHighlight(highlightedHomeworkId || pinnedHomeworkId);
+    }
   }
 
-  function buildTaskCardHtml(item) {
+  function buildTaskCardHtml(item, options = {}) {
+    const groupRole = options && typeof options === "object" ? options.groupRole : null;
     const range = item.start === item.end
       ? formatDate(parseDate(item.start), { day: "numeric", month: "long" })
       : `${formatDate(parseDate(item.start), { day: "numeric", month: "short" })} – ${formatDate(parseDate(item.end), { day: "numeric", month: "short" })}`;
     const duration = formatDurationLabel(item.start, item.end);
     const isPast = item.end < dateKey(today);
+    const todayStr = dateKey(today);
+    const tomorrowStr = dateKey(addDays(today, 1));
     const actions = canManageHomework(item) ? `
       <div class="task-actions">
         <button type="button" class="task-icon-btn" data-edit="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.subject)} ödevini düzenle" title="Düzenle">
@@ -809,12 +999,17 @@ import {
     ` : "";
 
     return `
-      <article class="task-card${isPast ? " past" : ""}" style="${subjectStyleAttr(item.subject)}">
+      <article class="task-card${isPast ? " past" : ""}${groupRole === "ongoing" ? " ongoing-card" : ""}" data-homework-id="${escapeHtml(item.id)}" style="${subjectStyleAttr(item.subject)}">
         <div class="task-top">
           <div>
             <div class="task-pill-row">
               <span class="subject-pill">${escapeHtml(item.subject)}</span>
-              ${isPast ? `<span class="past-tag">Süresi doldu</span>` : ""}
+              ${groupRole !== "past" && isPast ? `<span class="past-tag">Süresi doldu</span>` : ""}
+              ${!isPast && groupRole === "ongoing"
+        ? (item.start <= todayStr
+          ? `<span class="due-badge ongoing">Devam ediyor</span>`
+          : `<span class="due-badge upcoming">Henüz başlamadı</span>`)
+        : ""}
             </div>
             <div class="task-meta">${escapeHtml(item.grade)}-${escapeHtml(item.section)} sınıfı${item.updatedAt ? " • düzenlendi" : ""}</div>
           </div>
@@ -826,7 +1021,10 @@ import {
             <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8 3.75V2.5m8 1.25V2.5M8.5 10h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             ${escapeHtml(range)}
           </span>
-          <span class="duration-tag">${escapeHtml(duration)}</span>
+          <span class="task-due-right">
+            ${!isPast && !(groupRole === "due" && (item.end === todayStr || item.end === tomorrowStr)) ? `<span class="remaining-tag">${escapeHtml(relativeDueLabel(item))}</span>` : ""}
+            ${isMultiDayHomework(item) ? `<span class="duration-tag">Toplam ${escapeHtml(duration)}</span>` : ""}
+          </span>
         </div>
       </article>
     `;
@@ -854,33 +1052,71 @@ import {
   }
 
   function renderAgenda() {
-    const list = tasksOn(selectedDate);
+    const key = dateKey(selectedDate);
+    const todayStr = dateKey(today);
+    const tomorrowStr = dateKey(addDays(today, 1));
+    const { dueItems, ongoingItems, pastItems } = dayBucketsFor(key);
+    const totalCount = dueItems.length + ongoingItems.length + pastItems.length;
     $("agenda-title").textContent = formatDate(selectedDate, { weekday: "long" });
     $("agenda-date").textContent = formatDate(selectedDate, { day: "numeric", month: "long", year: "numeric" });
-    $("task-count").textContent = String(list.length);
+    $("task-count").textContent = String(totalCount);
     const taskList = $("task-list");
 
-    if (!list.length) {
+    if (totalCount === 0) {
+      const emptyTitle = key === tomorrowStr
+        ? "Yarın için ödev yok"
+        : key === todayStr
+          ? "Bugün için ödev yok"
+          : "Seçili gün için ödev yok";
       taskList.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon">
             <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10h7m-7 4h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           </div>
-          <strong>Bu gün için ödev yok</strong>
-          <span>${!showPastHomework && dateKey(selectedDate) < dateKey(today) ? "Son 14 güne ait ödevleri görmek için üstteki \"Geçmiş ödevleri göster\" düğmesine basabilirsin." : (canAddHomeworkToClass(selectedGrade, selectedSection) ? "Aşağıdaki butonla bu güne ödev ekleyebilirsin." : "Başka bir gün seçerek kontrol edebilirsin.")}</span>
+          <strong>${emptyTitle}</strong>
+          <span>${!showPastHomework && dateKey(selectedDate) < dateKey(today) ? "Son 14 güne ait ödevleri görmek için üstteki \"Geçmiş ödevleri göster\" düğmesine basabilirsin." : (canAddHomeworkToClass(selectedGrade, selectedSection) ? "Aşağıdaki butonla seçili güne ödev ekleyebilirsin." : "Başka bir gün seçerek kontrol edebilirsin.")}</span>
         </div>
       `;
       return;
     }
 
-    taskList.innerHTML = list.map(buildTaskCardHtml).join("");
+    let html = "";
+    if (dueItems.length) {
+      const dueTitle = key === tomorrowStr
+        ? "Yarın teslim"
+        : key === todayStr
+          ? "Bugün son gün"
+          : "Bu tarihte teslim";
+      html += `<div class="agenda-group"><h3 class="agenda-group-title">${dueTitle}</h3><div class="agenda-group-grid">${dueItems.map((item) => buildTaskCardHtml(item, { groupRole: "due" })).join("")}</div></div>`;
+    }
+    if (ongoingItems.length) {
+      html += `<div class="agenda-group"><h3 class="agenda-group-title">Bu tarihte devam edenler</h3><div class="agenda-group-grid">${ongoingItems.map((item) => buildTaskCardHtml(item, { groupRole: "ongoing" })).join("")}</div></div>`;
+    }
+    if (pastItems.length) {
+      html += `<div class="agenda-group"><h3 class="agenda-group-title">Geçmiş ödevler</h3><div class="agenda-group-grid">${pastItems.map((item) => buildTaskCardHtml(item, { groupRole: "past" })).join("")}</div></div>`;
+    }
+    taskList.innerHTML = html;
     bindTaskCardActions(taskList);
+    taskList.querySelectorAll("[data-homework-id]").forEach((card) => {
+      const item = homework.find((h) => h.id === card.dataset.homeworkId);
+      if (!isMultiDayHomework(item)) return;
+      card.addEventListener("mouseenter", () => applyRangeHighlight(card.dataset.homeworkId));
+      card.addEventListener("focusin", () => applyRangeHighlight(card.dataset.homeworkId));
+      card.addEventListener("mouseleave", () => applyRangeHighlight(pinnedHomeworkId));
+      card.addEventListener("focusout", (event) => {
+        if (!card.contains(event.relatedTarget)) {
+          applyRangeHighlight(pinnedHomeworkId);
+        }
+      });
+    });
   }
 
   function renderAllTasksList() {
     const container = $("all-tasks-container");
     const currentHomework = visibleHomework();
     const pastList = recentPastHomework();
+    const todayStr = dateKey(today);
+    const tomorrowStr = dateKey(addDays(today, 1));
 
     if (!currentHomework.length && !(showPastHomework && pastList.length)) {
       const pastHint = pastList.length
@@ -899,18 +1135,36 @@ import {
     }
 
     let html = "";
-    if (currentHomework.length) {
+    const tomorrowList = currentHomework
+      .filter((item) => item.end === tomorrowStr)
+      .slice()
+      .sort(compareByDueDate);
+    const ongoingList = currentHomework
+      .filter((item) => isMultiDayHomework(item) && item.start <= todayStr && item.end > tomorrowStr)
+      .slice()
+      .sort(compareByDueDate);
+    const approachingList = currentHomework
+      .filter((item) => item.end > tomorrowStr &&
+        !(isMultiDayHomework(item) && item.start <= todayStr))
+      .slice()
+      .sort(compareByDueDate);
+    const todayList = currentHomework
+      .filter((item) => item.end === todayStr)
+      .slice()
+      .sort(compareByDueDate);
+
+    const groups = [
+      { title: "Bugün son gün", items: todayList, role: "due" },
+      { title: "Yarın teslim", items: tomorrowList, role: "due" },
+      { title: "Devam eden ödevler", items: ongoingList, role: "ongoing" },
+      { title: "Yaklaşan ödevler", items: approachingList, role: "upcoming" }
+    ];
+    for (const group of groups) {
+      if (!group.items.length) continue;
       html += `
         <div class="list-section">
-          <h3 class="list-section-title">Aktif Ödevler <span class="count-badge">${currentHomework.length}</span></h3>
-          <div class="all-tasks-grid">${currentHomework.map(buildTaskCardHtml).join("")}</div>
-        </div>
-      `;
-    } else {
-      html += `
-        <div class="list-section">
-          <h3 class="list-section-title">Aktif Ödevler <span class="count-badge">0</span></h3>
-          <p class="list-empty-note">Şu an aktif ödev yok.</p>
+          <h3 class="list-section-title">${group.title} <span class="count-badge">${group.items.length}</span></h3>
+          <div class="all-tasks-grid">${group.items.map((item) => buildTaskCardHtml(item, { groupRole: group.role })).join("")}</div>
         </div>
       `;
     }
@@ -920,7 +1174,7 @@ import {
         ? `
           <div class="list-section">
             <h3 class="list-section-title">Geçmiş Ödevler (Son 14 gün) <span class="count-badge">${pastList.length}</span></h3>
-            <div class="all-tasks-grid">${pastList.map(buildTaskCardHtml).join("")}</div>
+            <div class="all-tasks-grid">${pastList.map((item) => buildTaskCardHtml(item)).join("")}</div>
           </div>
         `
         : `
@@ -947,9 +1201,11 @@ import {
     $("tab-list").setAttribute("aria-selected", String(!isCalendar));
 
     if (isCalendar) {
+      renderOngoingPanel();
       renderCalendar();
       renderAgenda();
     } else {
+      ongoingPanel.hidden = true;
       renderAllTasksList();
     }
   }
@@ -1030,6 +1286,10 @@ import {
       if (isFeedbackFormDirty() &&
         !window.confirm("Yazdığın geri bildirim gönderilmeden silinecek. Yine de kapatılsın mı?")) return;
     }
+    const shouldSignOutPendingLink = Boolean(
+      !manualAuthFlow && pendingGoogleLinkEmail && currentUser && !isEditor()
+    );
+    const pendingTempUid = shouldSignOutPendingLink ? currentUser.uid : null;
     homeworkRequestToken += 1;
     feedbackRequestToken += 1;
     backdrop.classList.remove("open");
@@ -1044,6 +1304,25 @@ import {
     if (lastTriggerEl && document.body.contains(lastTriggerEl) && !lastTriggerEl.closest("[hidden]")) {
       lastTriggerEl.focus();
     }
+    if (shouldSignOutPendingLink) {
+      manualAuthFlow = true;
+      signOut(auth)
+        .then(() => {
+          if (currentUser && currentUser.uid === pendingTempUid) {
+            unsubscribeEditorRole();
+            currentUser = null;
+            resetUserRoleState();
+            updateAuthUI();
+          }
+        })
+        .catch((error) => {
+          console.error("Bağlantı akışı kapatılırken oturum kapatılamadı.", error);
+          setServiceNotice("Geçici oturum kapatılamadı. Sayfayı yenileyip tekrar dene.", "auth");
+        })
+        .finally(() => {
+          manualAuthFlow = false;
+        });
+    }
     return true;
   }
 
@@ -1051,9 +1330,12 @@ import {
     feedbackRequestToken += 1;
     resetFeedbackView();
     showModalContainer("feedback", {
-      title: "Geri Bildirim Merkezi",
+      title: "Geri bildirim gönder",
       subtitle: "Kategorini seçip durumu kısaca anlat."
     });
+    if (feedbackAppCheckInitError) {
+      setError(feedbackError, "Geri bildirim güvenlik doğrulaması başlatılamadı. Sayfayı yenilemeyi veya farklı bir ağ kullanmayı dene.");
+    }
     feedbackCategory.focus();
   }
 
@@ -1082,7 +1364,7 @@ import {
 
     homeworkEndWrap.hidden = isSingle;
     dateRangeFields.classList.toggle("single", isSingle);
-    homeworkStartLabel.textContent = isSingle ? "Teslim günü" : "Başlangıç günü";
+    homeworkStartLabel.textContent = isSingle ? "Teslim tarihi" : "Başlangıç tarihi";
 
     if (isSingle && startVal) homeworkEnd.value = startVal;
 
@@ -1142,7 +1424,7 @@ import {
     if (editItem) {
       showModalContainer("homework", {
         title: "Ödevi düzenle",
-        subtitle: `${editItem.grade}-${editItem.section} sınıfı kaydı güncelleniyor`
+        subtitle: `${editItem.grade}-${editItem.section} sınıfındaki ödev düzenleniyor`
       });
       homeworkGrade.value = editItem.grade;
       homeworkSection.value = editItem.section;
@@ -1210,15 +1492,15 @@ import {
       showToast("Giriş durumu kontrol ediliyor, lütfen bekle.");
       return;
     }
+    if (!isEditor()) {
+      openLoginModal("homework");
+      return;
+    }
     if (!isAdmin() && !hasValidAssignedClass()) {
       showToast("Ödev eklemek için yöneticiden bir sınıf ataması bekleniyor.");
       return;
     }
-    if (isEditor()) {
-      openHomeworkModal();
-    } else {
-      openLoginModal();
-    }
+    openHomeworkModal();
   }
 
   async function deleteHomework(id, buttonEl) {
@@ -1430,9 +1712,9 @@ import {
           setError(loginError, "E-posta adresin doğrulanmamış. Google ile giriş yap veya yöneticiden UID ile eklemesini iste.");
         } else {
           if (result.reason === "invite-missing-class") {
-            setError(loginError, "Davetine henüz sınıf atanmamış. Yöneticeden davetini güncellemesini iste.");
+            setError(loginError, "Davetine henüz sınıf atanmamış. Yöneticiden davetini güncellemesini iste.");
           } else {
-            setError(loginError, "Bu hesap için ödev girme izni yok. Yöneticeden e-postanı editör olarak eklemesini iste.");
+            setError(loginError, "Bu hesap için ödev girme izni yok. Yöneticiden e-postanı editör olarak eklemesini iste.");
           }
         }
         return;
@@ -1449,9 +1731,9 @@ import {
       updateAuthUI();
 
       if (result.claimedInvite) {
-        showToast(`Davetin onaylandı! (${userRole === "admin" ? "Yönetici" : (assignedClassLabel() ? `${assignedClassLabel()} Editör` : "Editör")})`);
+        showToast(`Davetin onaylandı! (${userRole === "admin" ? "Yönetici" : (assignedClassLabel() ? `${assignedClassLabel()} Editörü` : "Editör")})`);
       } else {
-        showToast(`Hoş geldin (${userRole === "admin" ? "Yönetici" : (assignedClassLabel() ? `${assignedClassLabel()} Editör` : "Editör")}).`);
+        showToast(`Hoş geldin (${userRole === "admin" ? "Yönetici" : (assignedClassLabel() ? `${assignedClassLabel()} Editörü` : "Editör")}).`);
       }
 
       if (pendingGoogleLinkEmail) {
@@ -1467,13 +1749,29 @@ import {
       if (nextAction === "admin" && isAdmin()) {
         openAdminModal();
       } else if (nextAction === "homework") {
-        openHomeworkModal();
+        if (!isAdmin() && !hasValidAssignedClass()) {
+          closeModal();
+          showToast("Ödev eklemek için yöneticiden bir sınıf ataması bekleniyor.");
+        } else {
+          openHomeworkModal();
+        }
       } else {
         closeModal();
       }
     } catch (error) {
       console.error("Giriş başarısız.", error);
       loginPassword.value = "";
+      // Giriş oldu ama yetki okunamadıysa yarım oturumu kapat
+      if (auth.currentUser && !isEditor()) {
+        try {
+          await signOut(auth);
+          currentUser = null;
+          resetUserRoleState();
+          updateAuthUI();
+        } catch (signOutError) {
+          console.error("Yarım kalan oturum kapatılamadı.", signOutError);
+        }
+      }
       if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") {
         setError(loginInfo, "Giriş penceresi kapatıldı.");
       } else if (error.code === "auth/account-exists-with-different-credential") {
@@ -1549,7 +1847,7 @@ import {
         setError(loginError, roleResult.reason === "unverified"
           ? "Google hesabı bağlandı ancak e-posta doğrulanmadı. E-posta doğrulama bağlantısını kontrol et."
           : roleResult.reason === "invite-missing-class"
-            ? "Davetine henüz sınıf atanmamış. Yöneticeden davetini güncellemesini iste."
+            ? "Davetine henüz sınıf atanmamış. Yöneticiden davetini güncellemesini iste."
             : "Hesap yetkisi doğrulanamadı. Yöneticiden destek al.");
         return;
       }
@@ -1569,7 +1867,12 @@ import {
       if (nextAction === "admin" && isAdmin()) {
         openAdminModal();
       } else if (nextAction === "homework") {
-        openHomeworkModal();
+        if (!isAdmin() && !hasValidAssignedClass()) {
+          closeModal();
+          showToast("Ödev eklemek için yöneticiden bir sınıf ataması bekleniyor.");
+        } else {
+          openHomeworkModal();
+        }
       } else {
         closeModal();
       }
@@ -1647,6 +1950,15 @@ import {
     adminFeedbackList.hidden = tab !== "feedback";
   }
 
+  function syncInviteSubmitState() {
+    inviteSubmit.disabled = !(
+      adminEditorsLoaded &&
+      adminInvitesLoaded &&
+      !adminEditorsLoadError &&
+      !adminInvitesLoadError
+    );
+  }
+
   function subscribeAdminLists() {
     unsubscribeAdminListeners();
     adminEditorsList.innerHTML = `<div class="empty-state"><strong>Editörler yükleniyor...</strong></div>`;
@@ -1666,11 +1978,12 @@ import {
       if (!adminEditorsLoadError && !adminInvitesLoadError && !adminFeedbackLoadError) {
         setError(adminError, "");
       }
-      inviteSubmit.disabled = !(adminEditorsLoaded && adminInvitesLoaded);
+      syncInviteSubmitState();
     }, (error) => {
       console.error("Editör listesi okunamadı.", error);
       adminEditorsLoadError = true;
-      inviteSubmit.disabled = true;
+      renderAdminLists();
+      syncInviteSubmitState();
       setError(adminError, "Editör listesi yüklenemedi. Firestore kurallarını kontrol et.");
     });
 
@@ -1684,11 +1997,12 @@ import {
       if (!adminEditorsLoadError && !adminInvitesLoadError && !adminFeedbackLoadError) {
         setError(adminError, "");
       }
-      inviteSubmit.disabled = !(adminEditorsLoaded && adminInvitesLoaded);
+      syncInviteSubmitState();
     }, (error) => {
       console.error("Davet listesi okunamadı.", error);
       adminInvitesLoadError = true;
-      inviteSubmit.disabled = true;
+      renderAdminLists();
+      syncInviteSubmitState();
       setError(adminError, "Bekleyen davetler yüklenemedi.");
     });
 
@@ -1702,20 +2016,22 @@ import {
         setError(adminError, "");
       }
     }, (error) => {
-      console.error("Beta geri bildirimleri okunamadı.", error);
+      console.error("Geri bildirimler okunamadı.", error);
       adminFeedbackLoadError = true;
       renderAdminLists();
-      setError(adminError, "Beta geri bildirimleri yüklenemedi. Yalnızca yöneticiler okuyabilir.");
+      setError(adminError, "Geri bildirimler yüklenemedi. Yalnızca yöneticiler okuyabilir.");
     });
   }
 
   function renderAdminLists() {
     adminTabEditors.textContent = `Aktif Editörler (${adminEditors.length})`;
     adminTabInvites.textContent = `Bekleyen Davetler (${adminInvites.length})`;
-    adminTabFeedback.textContent = `Beta Geri Bildirimleri (${adminFeedback.length})`;
+    adminTabFeedback.textContent = `Geri Bildirimler (${adminFeedback.length})`;
 
     if (!adminEditorsLoaded) {
-      adminEditorsList.innerHTML = `<div class="empty-state"><strong>Editörler yükleniyor...</strong></div>`;
+      adminEditorsList.innerHTML = adminEditorsLoadError
+        ? `<div class="empty-state"><strong>Editörler yüklenemedi</strong></div>`
+        : `<div class="empty-state"><strong>Editörler yükleniyor...</strong></div>`;
     } else if (!adminEditors.length) {
       adminEditorsList.innerHTML = `<div class="empty-state"><strong>Kayıtlı editör yok</strong></div>`;
     } else {
@@ -1770,6 +2086,10 @@ import {
           const nextRole = sel.value === "admin" ? "admin" : "editor";
           let payload = { role: nextRole };
           if (nextRole === "admin") {
+            if (!window.confirm("Bu kişiye tam yönetici yetkisi verilsin mi?")) {
+              renderAdminLists();
+              return;
+            }
             payload.grade = deleteField();
             payload.section = deleteField();
           } else {
@@ -1847,9 +2167,11 @@ import {
     }
 
     if (!adminInvitesLoaded) {
-      adminInvitesList.innerHTML = `<div class="empty-state"><strong>Davetler yükleniyor...</strong></div>`;
+      adminInvitesList.innerHTML = adminInvitesLoadError
+        ? `<div class="empty-state"><strong>Davetler yüklenemedi</strong></div>`
+        : `<div class="empty-state"><strong>Davetler yükleniyor...</strong></div>`;
     } else if (!adminInvites.length) {
-      adminInvitesList.innerHTML = `<div class="empty-state"><strong>Bekleyen davet yok</strong><span>Yukarıdaki formdan e-posta ile yeni editör davet edebilirsin.</span></div>`;
+      adminInvitesList.innerHTML = `<div class="empty-state"><strong>Bekleyen davet yok</strong><span>Yukarıdaki formdan e-posta ile yeni editör veya yönetici ekleyebilirsin.</span></div>`;
     } else {
       adminInvitesList.innerHTML = adminInvites.map((invite) => {
         const role = invite.role === "admin" ? "admin" : "editor";
@@ -1862,7 +2184,7 @@ import {
           <div class="member-row">
             <div class="member-info">
               <div class="member-email">${escapeHtml(invite.email || invite.id)}</div>
-              <div class="member-sub">${invite.note ? escapeHtml(invite.note) + " • " : ""}${escapeHtml(classInfo)}${classInfo ? " • " : ""}Giriş bekleniyor</div>
+              <div class="member-sub">${invite.note ? escapeHtml(invite.note) + " • " : ""}${escapeHtml(classInfo)}${classInfo ? " • " : ""}İlk giriş bekleniyor</div>
             </div>
             <div class="member-controls">
               <select data-change-invite-role="${escapeHtml(invite.id)}" aria-label="${escapeHtml(invite.email || invite.id)} davet yetkisi">
@@ -1893,6 +2215,10 @@ import {
           const nextRole = sel.value === "admin" ? "admin" : "editor";
           let payload = { role: nextRole };
           if (nextRole === "admin") {
+            if (!window.confirm("Bu davete tam yönetici yetkisi verilsin mi?")) {
+              renderAdminLists();
+              return;
+            }
             payload.grade = deleteField();
             payload.section = deleteField();
           } else {
@@ -1976,8 +2302,9 @@ import {
     } else {
       adminFeedbackList.innerHTML = adminFeedback.map((item) => {
         const createdAt = getTimestampMs(item.createdAt);
-        const dateLabel = Number.isFinite(createdAt)
-          ? new Date(createdAt).toLocaleString("tr-TR")
+        const createdDate = createdAt !== Number.MAX_SAFE_INTEGER ? new Date(createdAt) : null;
+        const dateLabel = createdDate && Number.isFinite(createdDate.getTime())
+          ? createdDate.toLocaleString("tr-TR")
           : "";
         return `
           <article class="member-row feedback-row">
@@ -2037,7 +2364,7 @@ import {
       const url = `${window.location.origin}${window.location.pathname}#sinif/${selectedGrade}-${selectedSection}`;
       try {
         await navigator.clipboard.writeText(url);
-        showToast(`${selectedGrade}-${selectedSection} panel bağlantısı kopyalandı.`);
+        showToast(`${selectedGrade}-${selectedSection} bağlantısı kopyalandı.`);
       } catch {
         window.prompt("Bağlantıyı kopyala:", url);
       }
@@ -2072,10 +2399,10 @@ import {
     });
 
     // Modal kontrolleri
-    $("close-modal").addEventListener("click", closeModal);
-    $("cancel-modal").addEventListener("click", closeModal);
-    $("cancel-feedback").addEventListener("click", closeModal);
-    $("cancel-login").addEventListener("click", closeModal);
+    $("close-modal").addEventListener("click", () => closeModal());
+    $("cancel-modal").addEventListener("click", () => closeModal());
+    $("cancel-feedback").addEventListener("click", () => closeModal());
+    $("cancel-login").addEventListener("click", () => closeModal());
     $("cancel-google-link").addEventListener("click", async () => {
       resetGoogleLinkState();
       loginForm.reset();
@@ -2097,7 +2424,7 @@ import {
         }
       }
     });
-    $("close-admin-btn").addEventListener("click", closeModal);
+    $("close-admin-btn").addEventListener("click", () => closeModal());
     backdrop.addEventListener("click", (event) => {
       if (event.target === backdrop) closeModal();
     });
@@ -2189,10 +2516,14 @@ import {
       if (!["bug", "idea", "usability", "other"].includes(category) ||
         !message || message.length > 1000) {
         setFeedbackStep("compose");
-        modalTitle.textContent = "Geri Bildirim Merkezi";
+        modalTitle.textContent = "Geri bildirim gönder";
         modalSubtitle.textContent = "Kategorini seçip durumu kısaca anlat.";
         modalSubtitle.hidden = false;
         setError(feedbackError, "Bir kategori seçip en fazla 1000 karakterlik bir mesaj yaz.");
+        return;
+      }
+      if (feedbackAppCheckInitError) {
+        setError(feedbackError, "Geri bildirim güvenlik doğrulaması başlatılamadı. Sayfayı yenilemeyi veya farklı bir ağ kullanmayı dene.");
         return;
       }
 
@@ -2273,7 +2604,7 @@ import {
         closeModal({ force: true });
         showToast("Geri bildirimin gönderildi. Teşekkürler!");
       } catch (error) {
-        console.error("Beta geri bildirimi gönderilemedi.", error);
+        console.error("Geri bildirim gönderilemedi.", error);
         if (requestToken !== feedbackRequestToken) return;
         if (error.message === "feedback-user-limit-exceeded") {
           setError(feedbackError, "Günlük geri bildirim sınırına (2) ulaştın. Yarın tekrar deneyebilirsin.");
@@ -2331,7 +2662,7 @@ import {
       if (feedbackSending) return;
       setError(feedbackError, "");
       setFeedbackStep("compose");
-      modalTitle.textContent = "Geri Bildirim Merkezi";
+      modalTitle.textContent = "Geri bildirim gönder";
       modalSubtitle.textContent = "Kategorini seçip durumu kısaca anlat.";
       modalSubtitle.hidden = false;
       feedbackMessage.focus();
@@ -2404,8 +2735,18 @@ import {
         }
       }
 
+      if (!navigator.onLine) {
+        setError(formError, "İnternet bağlantısı yok. Bağlanınca tekrar dene.");
+        return;
+      }
+
       homeworkSubmit.disabled = true;
       const requestToken = homeworkRequestToken;
+      const slowSaveTimer = window.setTimeout(() => {
+        if (requestToken === homeworkRequestToken) {
+          setError(formError, "Kayıt henüz onaylanmadı. İnternet bağlantını kontrol et; tekrar kaydetmeden önce listeye bak.");
+        }
+      }, 10000);
       try {
         if (editingHomeworkId) {
           await updateDoc(doc(db, "homework", editingHomeworkId), {
@@ -2423,6 +2764,7 @@ import {
             showToast("Ödev güncellendi; açık ekran değiştirilmedi.");
             return;
           }
+          setError(formError, "");
           showToast("Ödev güncellendi.");
           editingHomeworkId = null;
           closeModal({ force: true });
@@ -2442,6 +2784,7 @@ import {
             showToast("Ödev eklendi; açık ekran değiştirilmedi.");
             return;
           }
+          setError(formError, "");
           selectedDate = parseDate(start);
           shownMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
 
@@ -2476,6 +2819,7 @@ import {
                   : "Kaydedilemedi. Biraz sonra tekrar dene.");
         }
       } finally {
+        window.clearTimeout(slowSaveTimer);
         if (requestToken === homeworkRequestToken) homeworkSubmit.disabled = false;
       }
     });
@@ -2537,7 +2881,7 @@ import {
         console.error("Davet oluşturulamadı.", error);
         setError(adminError, "Davet oluşturulamadı. Yönetici yetkini kontrol et.");
       } finally {
-        inviteSubmit.disabled = false;
+        syncInviteSubmitState();
       }
     });
 
@@ -2581,7 +2925,7 @@ import {
         currentUser = null;
         resetUserRoleState();
         if (result.reason === "invite-missing-class") {
-          setServiceNotice("Davetine henüz sınıf atanmamış. Yöneticeden davetini güncellemesini iste.", "auth");
+          setServiceNotice("Davetine henüz sınıf atanmamış. Yöneticiden davetini güncellemesini iste.", "auth");
         } else if (result.reason === "not-invited" || result.reason === "unverified") {
           setServiceNotice("Bu hesap için editör yetkisi yok. Davetli e-posta adresinle giriş yap.", "auth");
         }
@@ -2592,7 +2936,7 @@ import {
       setServiceNotice("", "auth");
       subscribeEditorRole(user);
       if (result.claimedInvite) {
-        showToast(`Editör davetin onaylandı (${userRole === "admin" ? "Yönetici" : "Editör"}).`);
+        showToast(`Davetin onaylandı (${userRole === "admin" ? "Yönetici" : "Editör"}).`);
       }
     } catch (error) {
       console.error("Yetki durumu kontrol edilemedi.", error);
