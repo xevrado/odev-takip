@@ -21,6 +21,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getFirestore,
@@ -121,6 +122,8 @@ import {
 
   let currentUser = null;
   let userRole = null; // null | "editor" | "admin"
+  let userAssignedGrade = null;
+  let userAssignedSection = null;
   let editorRoleUnsubscribe = null;
   let editorRoleToken = 0;
   let authReady = false;
@@ -221,6 +224,10 @@ import {
   const inviteEmail = $("invite-email");
   const inviteRole = $("invite-role");
   const inviteNote = $("invite-note");
+  const inviteGrade = $("invite-grade");
+  const inviteSection = $("invite-section");
+  const inviteGradeWrap = $("invite-grade-wrap");
+  const inviteSectionWrap = $("invite-section-wrap");
   const inviteSubmit = $("invite-submit");
   const adminError = $("admin-error");
   const adminTabEditors = $("admin-tab-editors");
@@ -240,6 +247,38 @@ import {
 
   function isAdmin() {
     return userRole === "admin";
+  }
+
+  function extractRoleAndClass(data = {}) {
+    const role = data.role === "admin" ? "admin" : "editor";
+    const grade = role === "editor" && grades.includes(data.grade) ? data.grade : null;
+    const section = role === "editor" && sections.includes(data.section) ? data.section : null;
+    return { role, grade, section };
+  }
+
+  function hasValidAssignedClass() {
+    return grades.includes(userAssignedGrade) && sections.includes(userAssignedSection);
+  }
+
+  function assignedClassLabel() {
+    return hasValidAssignedClass() ? `${userAssignedGrade}-${userAssignedSection}` : null;
+  }
+
+  function isEditorForClass(grade, section) {
+    return userRole === "editor" &&
+      hasValidAssignedClass() &&
+      userAssignedGrade === grade &&
+      userAssignedSection === section;
+  }
+
+  function canAddHomeworkToClass(grade, section) {
+    return isAdmin() || isEditorForClass(grade, section);
+  }
+
+  function resetUserRoleState() {
+    resetUserRoleState();
+    userAssignedGrade = null;
+    userAssignedSection = null;
   }
 
   function escapeHtml(value) {
@@ -400,15 +439,21 @@ import {
 
   function updateAuthUI() {
     const signedIn = Boolean(currentUser && isEditor());
+    const canAddHere = currentScreen === "panel" && canAddHomeworkToClass(selectedGrade, selectedSection);
+    const editorWithoutClass = signedIn && !isAdmin() && !hasValidAssignedClass();
+    const enterHomework = $("enter-homework");
     signInBtn.hidden = signedIn;
     signOutBtn.hidden = !signedIn;
     openAdminBtn.hidden = !isAdmin();
     userPill.hidden = !signedIn;
-    $("open-modal").hidden = !isEditor();
+    $("open-modal").hidden = !canAddHere;
     const enterHomeworkLabel = document.querySelector("#enter-homework .landing-btn-text > span");
     if (enterHomeworkLabel) {
-      enterHomeworkLabel.textContent = signedIn ? "Ödev ekle" : "Editör Girişi";
+      enterHomeworkLabel.textContent = signedIn
+        ? (isAdmin() ? "Ödev ekle" : (assignedClassLabel() ? `${assignedClassLabel()} Ödev Ekle` : "Sınıf atanmadı"))
+        : "Editör Girişi";
     }
+    if (enterHomework) enterHomework.disabled = editorWithoutClass;
 
     if (signedIn) {
       userDisplay.textContent = currentUser.displayName || currentUser.email || "Hesap";
@@ -416,12 +461,19 @@ import {
         userRoleChip.textContent = "Yönetici";
         userRoleChip.className = "role-chip admin";
       } else if (isEditor()) {
-        userRoleChip.textContent = "Editör";
+        userRoleChip.textContent = hasValidAssignedClass()
+          ? `${assignedClassLabel()} Editör`
+          : "Sınıf bekleniyor";
         userRoleChip.className = "role-chip editor";
+      }
+      if (editorWithoutClass) {
+        setServiceNotice("Hesabına henüz sınıf atanmamış. Ödev eklemek için yöneticiden sınıf atamasını iste.", "auth");
+      } else if (isAdmin() || hasValidAssignedClass()) {
+        setServiceNotice("", "auth");
       }
     }
 
-    $("agenda-add-btn").hidden = !isEditor();
+    $("agenda-add-btn").hidden = !canAddHere;
     if (currentScreen === "panel") {
       renderPanel();
     }
@@ -434,6 +486,27 @@ import {
     homeworkSection.replaceChildren();
     homeworkSection.add(new Option("Şube seç", ""));
     sections.forEach((section) => homeworkSection.add(new Option(section + " Şubesi", section)));
+  }
+
+  function populateInviteClassSelects() {
+    inviteGrade.replaceChildren(new Option("Sınıf seç", ""));
+    grades.forEach((grade) => inviteGrade.add(new Option(grade + ". sınıf", grade)));
+    inviteSection.replaceChildren(new Option("Şube seç", ""));
+    sections.forEach((section) => inviteSection.add(new Option(section + " Şubesi", section)));
+  }
+
+  function syncInviteRoleFields() {
+    const isInviteEditor = inviteRole.value !== "admin";
+    inviteGradeWrap.hidden = !isInviteEditor;
+    inviteSectionWrap.hidden = !isInviteEditor;
+    inviteGrade.required = isInviteEditor;
+    inviteSection.required = isInviteEditor;
+    inviteGrade.disabled = !isInviteEditor;
+    inviteSection.disabled = !isInviteEditor;
+    if (!isInviteEditor) {
+      inviteGrade.value = "";
+      inviteSection.value = "";
+    }
   }
 
   function resetClassPicker() {
@@ -773,7 +846,11 @@ import {
 
   function canManageHomework(item) {
     if (!item) return false;
-    return isAdmin() || Boolean(currentUser && isEditor() && item.createdBy === currentUser.uid);
+    return isAdmin() || Boolean(
+      currentUser &&
+      isEditorForClass(item.grade, item.section) &&
+      item.createdBy === currentUser.uid
+    );
   }
 
   function renderAgenda() {
@@ -790,7 +867,7 @@ import {
             <svg viewBox="0 0 24 24" fill="none"><path d="M7 3.75h10A2.25 2.25 0 0 1 19.25 6v13A1.25 1.25 0 0 1 18 20.25H6A1.25 1.25 0 0 1 4.75 19V6A2.25 2.25 0 0 1 7 3.75Z" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 10h7m-7 4h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           </div>
           <strong>Bu gün için ödev yok</strong>
-          <span>${!showPastHomework && dateKey(selectedDate) < dateKey(today) ? "Son 14 güne ait ödevleri görmek için üstteki \"Geçmiş ödevleri göster\" düğmesine basabilirsin." : (isEditor() ? "Aşağıdaki butonla bu güne ödev ekleyebilirsin." : "Başka bir gün seçerek kontrol edebilirsin.")}</span>
+          <span>${!showPastHomework && dateKey(selectedDate) < dateKey(today) ? "Son 14 güne ait ödevleri görmek için üstteki \"Geçmiş ödevleri göster\" düğmesine basabilirsin." : (canAddHomeworkToClass(selectedGrade, selectedSection) ? "Aşağıdaki butonla bu güne ödev ekleyebilirsin." : "Başka bir gün seçerek kontrol edebilirsin.")}</span>
         </div>
       `;
       return;
@@ -1050,6 +1127,10 @@ import {
   function openHomeworkModal(editItem = null) {
     homeworkRequestToken += 1;
     homeworkSubmit.disabled = false;
+    if (!editItem && !isAdmin() && !hasValidAssignedClass()) {
+      showToast("Ödev eklemek için yöneticiden bir sınıf ataması bekleniyor.");
+      return;
+    }
     if (editItem && !canManageHomework(editItem)) {
       showToast("Yalnızca kendi eklediğin ödevleri düzenleyebilirsin.");
       return;
@@ -1072,15 +1153,30 @@ import {
       singleDayToggle.checked = editItem.start === editItem.end;
       keepOpenRow.hidden = true;
       homeworkSubmit.textContent = "Değişiklikleri kaydet";
+      homeworkGrade.disabled = !isAdmin();
+      homeworkSection.disabled = !isAdmin();
+      if (!isAdmin()) {
+        homeworkGrade.value = userAssignedGrade;
+        homeworkSection.value = userAssignedSection;
+      }
     } else {
+      const onOwnPanel = currentScreen === "panel" && canAddHomeworkToClass(selectedGrade, selectedSection);
       showModalContainer("homework", {
         title: "Yeni ödev ekle",
-        subtitle: currentScreen === "panel"
-          ? `Varsayılan olarak ${selectedGrade}-${selectedSection} sınıfı seçili`
-          : "İstediğin sınıf ve şubeyi aşağıdan seçebilirsin"
+        subtitle: !isAdmin()
+          ? `Yalnızca atandığın ${assignedClassLabel()} sınıfına ödev ekleyebilirsin`
+          : (onOwnPanel
+            ? `Varsayılan olarak ${selectedGrade}-${selectedSection} sınıfı seçili`
+            : "İstediğin sınıf ve şubeyi aşağıdan seçebilirsin")
       });
-      homeworkGrade.value = currentScreen === "panel" ? selectedGrade : "";
-      homeworkSection.value = currentScreen === "panel" ? selectedSection : "";
+      homeworkGrade.disabled = !isAdmin();
+      homeworkSection.disabled = !isAdmin();
+      homeworkGrade.value = !isAdmin()
+        ? userAssignedGrade
+        : (onOwnPanel ? selectedGrade : "");
+      homeworkSection.value = !isAdmin()
+        ? userAssignedSection
+        : (onOwnPanel ? selectedSection : "");
       homeworkSubject.value = "";
       homeworkDescription.value = "";
       const selectedKey = currentScreen === "panel" ? dateKey(selectedDate) : dateKey(today);
@@ -1112,6 +1208,10 @@ import {
   function requestHomeworkEntry() {
     if (!authReady) {
       showToast("Giriş durumu kontrol ediliyor, lütfen bekle.");
+      return;
+    }
+    if (!isAdmin() && !hasValidAssignedClass()) {
+      showToast("Ödev eklemek için yöneticiden bir sınıf ataması bekleniyor.");
       return;
     }
     if (isEditor()) {
@@ -1182,7 +1282,7 @@ import {
       if (token !== editorRoleToken || !currentUser || currentUser.uid !== user.uid) return;
       if (!snapshot.exists()) {
         currentUser = null;
-        userRole = null;
+        resetUserRoleState();
         authReady = true;
         loginForm.reset();
         updateAuthUI();
@@ -1198,7 +1298,21 @@ import {
       }
 
       const data = snapshot.data() || {};
-      userRole = data.role === "admin" ? "admin" : "editor";
+      const previousGrade = userAssignedGrade;
+      const previousSection = userAssignedSection;
+      const previousRole = userRole;
+      const extracted = extractRoleAndClass(data);
+      const changed = previousRole !== extracted.role ||
+        previousGrade !== extracted.grade ||
+        previousSection !== extracted.section;
+      userRole = extracted.role;
+      userAssignedGrade = extracted.grade;
+      userAssignedSection = extracted.section;
+      if (changed && backdrop.classList.contains("open") && !homeworkForm.hidden) {
+        closeModal({ force: true });
+        showToast("Editör yetkin veya sınıf ataman güncellendi.");
+        return;
+      }
       updateAuthUI();
       if (!isAdmin() && !adminView.hidden) closeModal({ force: true });
     }, (error) => {
@@ -1213,7 +1327,8 @@ import {
     const editorSnap = await getDoc(editorRef);
     if (editorSnap.exists()) {
       const data = editorSnap.data() || {};
-      return { role: data.role === "admin" ? "admin" : "editor", claimedInvite: false };
+      const { role, grade, section } = extractRoleAndClass(data);
+      return { role, grade, section, claimedInvite: false };
     }
 
     const email = normalizeEmail(user.email);
@@ -1234,11 +1349,19 @@ import {
 
     const inviteData = inviteSnap.data() || {};
     const assignedRole = inviteData.role === "admin" ? "admin" : "editor";
+    if (assignedRole === "editor" &&
+      (!grades.includes(inviteData.grade) || !sections.includes(inviteData.section))) {
+      return { role: null, reason: "invite-missing-class" };
+    }
     const editorPayload = {
       email,
       role: assignedRole,
       joinedAt: serverTimestamp()
     };
+    if (assignedRole === "editor") {
+      editorPayload.grade = inviteData.grade;
+      editorPayload.section = inviteData.section;
+    }
     if (user.displayName) editorPayload.displayName = String(user.displayName).slice(0, 100);
     if (typeof inviteData.note === "string" && inviteData.note.trim()) {
       editorPayload.note = inviteData.note.trim().slice(0, 80);
@@ -1252,7 +1375,12 @@ import {
     batch.delete(inviteRef);
     await batch.commit();
 
-    return { role: assignedRole, claimedInvite: true };
+    return {
+      role: assignedRole,
+      grade: assignedRole === "editor" ? inviteData.grade : null,
+      section: assignedRole === "editor" ? inviteData.section : null,
+      claimedInvite: true
+    };
   }
 
   async function handleInteractiveSignIn(signInFn) {
@@ -1267,7 +1395,7 @@ import {
       if (pendingGoogleLinkEmail && normalizeEmail(credentials.user.email) !== pendingGoogleLinkEmail) {
         await signOut(auth);
         currentUser = null;
-        userRole = null;
+        resetUserRoleState();
         authReady = true;
         loginForm.reset();
         updateAuthUI();
@@ -1280,7 +1408,7 @@ import {
       if (!result.role) {
         if (result.reason === "unverified" && pendingGoogleLinkEmail) {
           currentUser = credentials.user;
-          userRole = null;
+          resetUserRoleState();
           authReady = true;
           loginForm.reset();
           googleLoginLabel.textContent = "Google hesabını doğrula ve bağla";
@@ -1293,7 +1421,7 @@ import {
         await signOut(auth);
         unsubscribeEditorRole();
         currentUser = null;
-        userRole = null;
+        resetUserRoleState();
         authReady = true;
         loginForm.reset();
         updateAuthUI();
@@ -1301,13 +1429,19 @@ import {
         if (result.reason === "unverified") {
           setError(loginError, "E-posta adresin doğrulanmamış. Google ile giriş yap veya yöneticiden UID ile eklemesini iste.");
         } else {
-          setError(loginError, "Bu hesap için ödev girme izni yok. Yöneticiden e-postanı editör olarak eklemesini iste.");
+          if (result.reason === "invite-missing-class") {
+            setError(loginError, "Davetine henüz sınıf atanmamış. Yöneticeden davetini güncellemesini iste.");
+          } else {
+            setError(loginError, "Bu hesap için ödev girme izni yok. Yöneticeden e-postanı editör olarak eklemesini iste.");
+          }
         }
         return;
       }
 
       currentUser = credentials.user;
       userRole = result.role;
+      userAssignedGrade = result.grade || null;
+      userAssignedSection = result.section || null;
       authReady = true;
       setServiceNotice("", "auth");
       subscribeEditorRole(currentUser);
@@ -1315,9 +1449,9 @@ import {
       updateAuthUI();
 
       if (result.claimedInvite) {
-        showToast(`Davetin onaylandı! (${userRole === "admin" ? "Yönetici" : "Editör"})`);
+        showToast(`Davetin onaylandı! (${userRole === "admin" ? "Yönetici" : (assignedClassLabel() ? `${assignedClassLabel()} Editör` : "Editör")})`);
       } else {
-        showToast(`Hoş geldin (${userRole === "admin" ? "Yönetici" : "Editör"}).`);
+        showToast(`Hoş geldin (${userRole === "admin" ? "Yönetici" : (assignedClassLabel() ? `${assignedClassLabel()} Editör` : "Editör")}).`);
       }
 
       if (pendingGoogleLinkEmail) {
@@ -1408,17 +1542,21 @@ import {
         await signOut(auth);
         unsubscribeEditorRole();
         currentUser = null;
-        userRole = null;
+        resetUserRoleState();
         authReady = true;
         updateAuthUI();
         resetGoogleLinkState();
         setError(loginError, roleResult.reason === "unverified"
           ? "Google hesabı bağlandı ancak e-posta doğrulanmadı. E-posta doğrulama bağlantısını kontrol et."
-          : "Hesap yetkisi doğrulanamadı. Yöneticiden destek al.");
+          : roleResult.reason === "invite-missing-class"
+            ? "Davetine henüz sınıf atanmamış. Yöneticeden davetini güncellemesini iste."
+            : "Hesap yetkisi doğrulanamadı. Yöneticiden destek al.");
         return;
       }
 
       userRole = roleResult.role;
+      userAssignedGrade = roleResult.grade || null;
+      userAssignedSection = roleResult.section || null;
       authReady = true;
       setServiceNotice("", "auth");
       subscribeEditorRole(currentUser);
@@ -1589,6 +1727,11 @@ import {
         if (member.displayName && member.email) subParts.push(member.displayName);
         if (member.note) subParts.push(member.note);
         if (!member.email && !member.displayName) subParts.push(`UID: ${member.id}`);
+        if (role === "editor") {
+          subParts.push(grades.includes(member.grade) && sections.includes(member.section)
+            ? `${member.grade}-${member.section} sınıfı`
+            : "Sınıf atanmadı");
+        }
 
         const controls = isSelf
           ? `<span class="self-tag">Sen (${role === "admin" ? "Yönetici" : "Editör"})</span>`
@@ -1597,6 +1740,16 @@ import {
               <option value="editor"${role === "editor" ? " selected" : ""}>Editör</option>
               <option value="admin"${role === "admin" ? " selected" : ""}>Yönetici</option>
             </select>
+            ${role === "editor" ? `
+              <select data-member-grade="${escapeHtml(member.id)}" aria-label="${escapeHtml(label)} sınıf düzeyi">
+                <option value="">Sınıf</option>
+                ${grades.map((grade) => `<option value="${grade}"${member.grade === grade ? " selected" : ""}>${grade}. sınıf</option>`).join("")}
+              </select>
+              <select data-member-section="${escapeHtml(member.id)}" aria-label="${escapeHtml(label)} şube">
+                <option value="">Şube</option>
+                ${sections.map((section) => `<option value="${section}"${member.section === section ? " selected" : ""}>${section} Şubesi</option>`).join("")}
+              </select>
+            ` : ""}
             <button type="button" class="danger-btn" data-remove-editor="${escapeHtml(member.id)}">Kaldır</button>
           `;
 
@@ -1615,9 +1768,28 @@ import {
         sel.addEventListener("change", async () => {
           const uid = sel.dataset.changeEditorRole;
           const nextRole = sel.value === "admin" ? "admin" : "editor";
+          let payload = { role: nextRole };
+          if (nextRole === "admin") {
+            payload.grade = deleteField();
+            payload.section = deleteField();
+          } else {
+            const raw = window.prompt("Bu editörün atanacağı sınıf ve şubeyi yaz (örn. 9-A):", "9-A");
+            if (!raw) {
+              renderAdminLists();
+              return;
+            }
+            const parsed = parseClassCode(raw);
+            if (!parsed) {
+              setError(adminError, "Geçerli bir sınıf ve şube gir (örn. 9-A).");
+              renderAdminLists();
+              return;
+            }
+            payload.grade = parsed.grade;
+            payload.section = parsed.section;
+          }
           sel.disabled = true;
           try {
-            await updateDoc(doc(db, "editors", uid), { role: nextRole });
+            await updateDoc(doc(db, "editors", uid), payload);
             setError(adminError, "");
             showToast("Yetki seviyesi güncellendi.");
           } catch (error) {
@@ -1627,6 +1799,30 @@ import {
           } finally {
             sel.disabled = false;
           }
+        });
+      });
+
+      ["data-member-grade", "data-member-section"].forEach((attribute) => {
+        adminEditorsList.querySelectorAll(`[${attribute}]`).forEach((select) => {
+          select.addEventListener("change", async () => {
+            const row = select.closest(".member-row");
+            const uid = select.getAttribute(attribute);
+            const grade = row.querySelector("[data-member-grade]").value;
+            const section = row.querySelector("[data-member-section]").value;
+            if (!grades.includes(grade) || !sections.includes(section)) {
+              setError(adminError, "Sınıf atamasını tamamlamak için hem sınıf düzeyini hem şubeyi seç.");
+              return;
+            }
+            try {
+              await updateDoc(doc(db, "editors", uid), { grade, section });
+              setError(adminError, "");
+              showToast("Sınıf ataması güncellendi.");
+            } catch (error) {
+              console.error("Sınıf ataması güncellenemedi.", error);
+              setError(adminError, "Sınıf ataması güncellenemedi.");
+              renderAdminLists();
+            }
+          });
         });
       });
 
@@ -1657,17 +1853,32 @@ import {
     } else {
       adminInvitesList.innerHTML = adminInvites.map((invite) => {
         const role = invite.role === "admin" ? "admin" : "editor";
+        const classInfo = role === "editor"
+          ? (grades.includes(invite.grade) && sections.includes(invite.section)
+            ? `${invite.grade}-${invite.section} sınıfı`
+            : "Sınıf atanmadı")
+          : "";
         return `
           <div class="member-row">
             <div class="member-info">
               <div class="member-email">${escapeHtml(invite.email || invite.id)}</div>
-              <div class="member-sub">${invite.note ? escapeHtml(invite.note) + " • " : ""}Giriş bekleniyor</div>
+              <div class="member-sub">${invite.note ? escapeHtml(invite.note) + " • " : ""}${escapeHtml(classInfo)}${classInfo ? " • " : ""}Giriş bekleniyor</div>
             </div>
             <div class="member-controls">
               <select data-change-invite-role="${escapeHtml(invite.id)}" aria-label="${escapeHtml(invite.email || invite.id)} davet yetkisi">
                 <option value="editor"${role === "editor" ? " selected" : ""}>Editör</option>
                 <option value="admin"${role === "admin" ? " selected" : ""}>Yönetici</option>
               </select>
+              ${role === "editor" ? `
+                <select data-invite-grade="${escapeHtml(invite.id)}" aria-label="${escapeHtml(invite.email || invite.id)} sınıf düzeyi">
+                  <option value="">Sınıf</option>
+                  ${grades.map((grade) => `<option value="${grade}"${invite.grade === grade ? " selected" : ""}>${grade}. sınıf</option>`).join("")}
+                </select>
+                <select data-invite-section="${escapeHtml(invite.id)}" aria-label="${escapeHtml(invite.email || invite.id)} şube">
+                  <option value="">Şube</option>
+                  ${sections.map((section) => `<option value="${section}"${invite.section === section ? " selected" : ""}>${section} Şubesi</option>`).join("")}
+                </select>
+              ` : ""}
               <button type="button" class="danger-btn" data-remove-invite="${escapeHtml(invite.id)}">İptal</button>
             </div>
           </div>
@@ -1680,9 +1891,28 @@ import {
           const existing = adminInvites.find((inv) => inv.id === id);
           if (!existing || !currentUser) return;
           const nextRole = sel.value === "admin" ? "admin" : "editor";
+          let payload = { role: nextRole };
+          if (nextRole === "admin") {
+            payload.grade = deleteField();
+            payload.section = deleteField();
+          } else {
+            const raw = window.prompt("Bu davetin atanacağı sınıf ve şubeyi yaz (örn. 9-A):", "9-A");
+            if (!raw) {
+              renderAdminLists();
+              return;
+            }
+            const parsed = parseClassCode(raw);
+            if (!parsed) {
+              setError(adminError, "Geçerli bir sınıf ve şube gir (örn. 9-A).");
+              renderAdminLists();
+              return;
+            }
+            payload.grade = parsed.grade;
+            payload.section = parsed.section;
+          }
           sel.disabled = true;
           try {
-            await updateDoc(doc(db, "editorInvites", id), { role: nextRole });
+            await updateDoc(doc(db, "editorInvites", id), payload);
             setError(adminError, "");
             showToast("Davet seviyesi güncellendi.");
           } catch (error) {
@@ -1692,6 +1922,30 @@ import {
           } finally {
             sel.disabled = false;
           }
+        });
+      });
+
+      ["data-invite-grade", "data-invite-section"].forEach((attribute) => {
+        adminInvitesList.querySelectorAll(`[${attribute}]`).forEach((select) => {
+          select.addEventListener("change", async () => {
+            const row = select.closest(".member-row");
+            const id = select.getAttribute(attribute);
+            const grade = row.querySelector("[data-invite-grade]").value;
+            const section = row.querySelector("[data-invite-section]").value;
+            if (!grades.includes(grade) || !sections.includes(section)) {
+              setError(adminError, "Sınıf atamasını tamamlamak için hem sınıf düzeyini hem şubeyi seç.");
+              return;
+            }
+            try {
+              await updateDoc(doc(db, "editorInvites", id), { grade, section });
+              setError(adminError, "");
+              showToast("Davet sınıf ataması güncellendi.");
+            } catch (error) {
+              console.error("Davet sınıf ataması güncellenemedi.", error);
+              setError(adminError, "Davet sınıf ataması güncellenemedi.");
+              renderAdminLists();
+            }
+          });
         });
       });
 
@@ -1741,6 +1995,7 @@ import {
   /* ==================== OLAY BAĞLANTILARI ==================== */
   function bindEvents() {
     $("brand-home").addEventListener("click", () => navigateTo("#"));
+    inviteRole.addEventListener("change", syncInviteRoleFields);
     navClassesBtn.addEventListener("click", () => navigateTo("#siniflar"));
     $("switch-class-btn").addEventListener("click", () => navigateTo("#siniflar"));
     $("view-homework").addEventListener("click", () => navigateTo("#siniflar"));
@@ -1832,7 +2087,7 @@ import {
           await signOut(auth);
           unsubscribeEditorRole();
           currentUser = null;
-          userRole = null;
+          resetUserRoleState();
           updateAuthUI();
         } catch (error) {
           console.error("Bağlantı akışı iptal edilirken oturum kapatılamadı.", error);
@@ -2090,8 +2345,16 @@ import {
       setError(formError, "");
       refreshToday();
 
-      const grade = homeworkGrade.value;
-      const section = homeworkSection.value;
+      let grade = homeworkGrade.value;
+      let section = homeworkSection.value;
+      if (!isAdmin()) {
+        if (!hasValidAssignedClass()) {
+          setError(formError, "Hesabına henüz sınıf atanmamış.");
+          return;
+        }
+        grade = userAssignedGrade;
+        section = userAssignedSection;
+      }
       const subject = homeworkSubject.value.trim();
       const description = homeworkDescription.value.trim();
       const start = homeworkStart.value;
@@ -2129,6 +2392,10 @@ import {
         const targetItem = homework.find((item) => item.id === editingHomeworkId);
         if (!targetItem) {
           setError(formError, "Düzenlediğin ödev artık bulunamıyor; listeyi kontrol et.");
+          return;
+        }
+        if (!isAdmin() && (grade !== targetItem.grade || section !== targetItem.section)) {
+          setError(formError, "Editör yalnızca atandığı sınıftaki ödevleri düzenleyebilir.");
           return;
         }
         if (!canManageHomework(targetItem)) {
@@ -2225,7 +2492,14 @@ import {
 
       const email = normalizeEmail(inviteEmail.value);
       const role = inviteRole.value === "admin" ? "admin" : "editor";
+      const grade = inviteGrade.value;
+      const section = inviteSection.value;
       const note = inviteNote.value.trim().slice(0, 80);
+
+      if (role === "editor" && (!grades.includes(grade) || !sections.includes(section))) {
+        setError(adminError, "Editör için sınıf düzeyini ve şubeyi seç.");
+        return;
+      }
 
       if (!isValidEmail(email)) {
         setError(adminError, "Geçerli bir e-posta adresi gir.");
@@ -2248,10 +2522,15 @@ import {
           invitedBy: currentUser.uid,
           createdAt: serverTimestamp()
         };
+        if (role === "editor") {
+          payload.grade = grade;
+          payload.section = section;
+        }
         if (note) payload.note = note;
         await setDoc(doc(db, "editorInvites", email), payload);
         setError(adminError, "");
         inviteForm.reset();
+        syncInviteRoleFields();
         switchAdminTab("invites");
         showToast(`${email} için davet oluşturuldu.`);
       } catch (error) {
@@ -2267,6 +2546,8 @@ import {
 
   /* ==================== BAŞLATMA ==================== */
   populateHomeworkSelects();
+  populateInviteClassSelects();
+  syncInviteRoleFields();
   populateClassPicker();
   bindEvents();
   applyRouteFromHash();
@@ -2279,7 +2560,7 @@ import {
       closeModal({ force: true });
     }
     currentUser = user;
-    userRole = null;
+    resetUserRoleState();
 
     if (!user) {
       authReady = true;
@@ -2293,11 +2574,15 @@ import {
       const result = await resolveEditorRole(user);
       if (!currentUser || currentUser.uid !== user.uid) return;
       userRole = result.role;
+      userAssignedGrade = result.grade || null;
+      userAssignedSection = result.section || null;
       if (!result.role) {
         await signOut(auth);
         currentUser = null;
-        userRole = null;
-        if (result.reason === "not-invited" || result.reason === "unverified") {
+        resetUserRoleState();
+        if (result.reason === "invite-missing-class") {
+          setServiceNotice("Davetine henüz sınıf atanmamış. Yöneticeden davetini güncellemesini iste.", "auth");
+        } else if (result.reason === "not-invited" || result.reason === "unverified") {
           setServiceNotice("Bu hesap için editör yetkisi yok. Davetli e-posta adresinle giriş yap.", "auth");
         }
         authReady = true;

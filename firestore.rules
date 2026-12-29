@@ -33,6 +33,40 @@ service cloud.firestore {
         && get(editorDocPath(request.auth.uid)).data.get('role', 'editor') == 'admin';
     }
 
+    function validGrade(grade) {
+      return grade in ['5', '6', '7', '8', '9', '10', '11', '12'];
+    }
+
+    function validSection(section) {
+      return section in ['A', 'B', 'C', 'D', 'E', 'F'];
+    }
+
+    function editorData() {
+      return get(editorDocPath(request.auth.uid)).data;
+    }
+
+    function isEditorForClass(grade, section) {
+      return isEditor()
+        && editorData().get('role', 'editor') == 'editor'
+        && editorData().get('grade', '') == grade
+        && editorData().get('section', '') == section;
+    }
+
+    function canManageClass(grade, section) {
+      return isAdmin() || isEditorForClass(grade, section);
+    }
+
+    function validClassFieldsForRole(data) {
+      return (data.role == 'admin'
+          && !('grade' in data)
+          && !('section' in data))
+        || (data.role == 'editor'
+          && 'grade' in data
+          && 'section' in data
+          && validGrade(data.grade)
+          && validSection(data.section));
+    }
+
     function isAnonymous() {
       return isSignedIn()
         && request.auth.token.firebase.sign_in_provider == 'anonymous';
@@ -224,9 +258,10 @@ service cloud.firestore {
     function validInvite(inviteId, data) {
       return validEmail(inviteId)
         && data.keys().hasAll(['email', 'role', 'invitedBy', 'createdAt'])
-        && data.keys().hasOnly(['email', 'role', 'note', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'grade', 'section', 'note', 'invitedBy', 'createdAt'])
         && data.email == inviteId
         && validRole(data.role)
+        && validClassFieldsForRole(data)
         && (!('note' in data) || (data.note is string && data.note.size() <= 80))
         && data.invitedBy is string
         && data.invitedBy.size() <= 128
@@ -238,9 +273,13 @@ service cloud.firestore {
         && request.auth.uid == userId
         && hasMatchingInvite()
         && data.keys().hasAll(['email', 'role', 'invitedBy', 'joinedAt'])
-        && data.keys().hasOnly(['email', 'role', 'displayName', 'note', 'invitedBy', 'joinedAt'])
+        && data.keys().hasOnly(['email', 'role', 'grade', 'section', 'displayName', 'note', 'invitedBy', 'joinedAt'])
         && data.email == normalizedAuthEmail()
         && data.role == matchingInvite().role
+        && validClassFieldsForRole(data)
+        && (data.role == 'admin'
+          || (data.grade == matchingInvite().get('grade', '')
+            && data.section == matchingInvite().get('section', '')))
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
         && (!('note' in data) || (data.note is string && data.note.size() <= 80
           && data.note == matchingInvite().get('note', '').trim()))
@@ -251,8 +290,9 @@ service cloud.firestore {
 
     function validAdminEditorData(data) {
       return data.keys().hasAll(['role'])
-        && data.keys().hasOnly(['email', 'role', 'displayName', 'note', 'invitedBy', 'joinedAt'])
+        && data.keys().hasOnly(['email', 'role', 'grade', 'section', 'displayName', 'note', 'invitedBy', 'joinedAt'])
         && validRole(data.role)
+        && validClassFieldsForRole(data)
         && (!('email' in data) || validEmail(data.email))
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
         && (!('note' in data) || (data.note is string && data.note.size() <= 80))
@@ -261,24 +301,31 @@ service cloud.firestore {
     }
 
     match /homework/{homeworkId} {
-      allow get: if isEditor() || resource.data.end >= publicPastHomeworkCutoff();
+      allow get: if canManageClass(resource.data.grade, resource.data.section)
+        || resource.data.end >= publicPastHomeworkCutoff();
       allow list: if request.query.limit != null
         && request.query.limit <= 500
-        && (isEditor() || resource.data.end >= publicPastHomeworkCutoff());
-      allow create: if isEditor()
+        && (canManageClass(resource.data.grade, resource.data.section)
+          || resource.data.end >= publicPastHomeworkCutoff());
+      allow create: if canManageClass(request.resource.data.grade, request.resource.data.section)
         && validHomework(request.resource.data)
         && !('updatedBy' in request.resource.data)
         && !('updatedAt' in request.resource.data)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time;
-      allow update: if isEditor()
-        && (isAdmin() || resource.data.createdBy == request.auth.uid)
+      allow update: if (isAdmin()
+          || (isEditorForClass(resource.data.grade, resource.data.section)
+            && resource.data.createdBy == request.auth.uid
+            && request.resource.data.grade == resource.data.grade
+            && request.resource.data.section == resource.data.section))
         && validHomework(request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedBy == request.auth.uid
         && request.resource.data.updatedAt == request.time;
-      allow delete: if isEditor() && (isAdmin() || resource.data.createdBy == request.auth.uid);
+      allow delete: if isAdmin()
+        || (isEditorForClass(resource.data.grade, resource.data.section)
+          && resource.data.createdBy == request.auth.uid);
     }
 
     match /editors/{userId} {
@@ -288,9 +335,10 @@ service cloud.firestore {
         || (isAdmin() && validAdminEditorData(request.resource.data));
       allow update: if isAdmin()
         && (userId != request.auth.uid || request.resource.data.role == resource.data.role)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'note'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'grade', 'section', 'note'])
         && request.resource.data.keys().hasAll(['role'])
         && validRole(request.resource.data.role)
+        && validClassFieldsForRole(request.resource.data)
         && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 80));
       allow delete: if isAdmin() && userId != request.auth.uid;
     }
