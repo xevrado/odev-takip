@@ -276,7 +276,7 @@ import {
   }
 
   function resetUserRoleState() {
-    resetUserRoleState();
+    userRole = null;
     userAssignedGrade = null;
     userAssignedSection = null;
   }
