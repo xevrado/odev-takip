@@ -725,6 +725,7 @@ textarea:focus {
   padding: 13px 16px;
   margin-bottom: 16px;
 }
+
 .ongoing-head {
   display: flex;
   align-items: center;
@@ -733,6 +734,7 @@ textarea:focus {
   margin-bottom: 10px;
   flex-wrap: wrap;
 }
+
 .ongoing-title {
   display: inline-flex;
   align-items: center;
@@ -742,6 +744,7 @@ textarea:focus {
   font-weight: 700;
   color: var(--ink);
 }
+
 .ongoing-toggle {
   border: 0;
   background: transparent;
@@ -751,19 +754,23 @@ textarea:focus {
   padding: 3px 6px;
   border-radius: 7px;
 }
+
 .ongoing-toggle:hover {
   background: var(--accent-soft);
 }
+
 .ongoing-list {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.ongoing-group + .ongoing-group {
+
+.ongoing-group+.ongoing-group {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
 .ongoing-chip {
   display: inline-flex;
   align-items: center;
@@ -779,16 +786,19 @@ textarea:focus {
   text-align: left;
   transition: border-color .14s, background .14s, box-shadow .14s;
 }
+
 .ongoing-chip.due-tomorrow {
   border-left-width: 4px;
   background: color-mix(in srgb, var(--item-color, var(--accent)) 6%, #fff);
 }
+
 .ongoing-chip:hover,
 .ongoing-chip.active {
   background: var(--item-bg, var(--accent-soft));
   border-color: var(--item-color, var(--accent));
   box-shadow: 0 4px 12px color-mix(in srgb, var(--item-color, var(--accent)) 14%, transparent);
 }
+
 .ongoing-subject {
   min-width: 0;
   max-width: 100%;
@@ -799,11 +809,13 @@ textarea:focus {
   color: var(--item-text, var(--ink));
   white-space: nowrap;
 }
+
 .ongoing-range {
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
 }
+
 .ongoing-due-pill {
   padding: 1px 7px;
   border-radius: 999px;
@@ -1078,12 +1090,15 @@ textarea:focus {
 .day.selected.range-active {
   background: color-mix(in srgb, var(--accent) 16%, #fff);
 }
+
 .day.selected.range-start {
   box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent-border);
 }
+
 .day.selected.range-end {
   box-shadow: inset -3px 0 0 var(--accent), inset 0 0 0 2px var(--accent-border);
 }
+
 .day.selected.range-start.range-end {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -1161,6 +1176,7 @@ textarea:focus {
   border-color: var(--accent-border);
   box-shadow: 0 6px 16px rgba(45, 48, 86, .06);
 }
+
 .agenda-group-title {
   display: flex;
   align-items: center;
@@ -1172,11 +1188,13 @@ textarea:focus {
   text-transform: uppercase;
   letter-spacing: .03em;
 }
+
 .task-card.ongoing-card {
   background: #fcfdff;
   border-style: dashed;
   border-left-style: solid;
 }
+
 .due-badge {
   display: inline-block;
   padding: 2px 7px;
@@ -1184,18 +1202,22 @@ textarea:focus {
   font-size: 10px;
   font-weight: 700;
 }
+
 .due-badge.end {
   background: color-mix(in srgb, var(--item-color, var(--accent)) 14%, #fff);
   color: var(--item-text, var(--accent-dark));
 }
+
 .due-badge.ongoing {
   background: #f0f2f8;
   color: #59627a;
 }
+
 .due-badge.upcoming {
   background: #fff4e6;
   color: #8f5411;
 }
+
 .agenda-group-grid {
   display: grid;
   gap: 11px;
@@ -1442,6 +1464,119 @@ textarea:focus {
 .close-btn:hover {
   background: #e8eaf2;
   color: var(--ink);
+}
+
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: none;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 26, 48, .48);
+  backdrop-filter: blur(5px);
+}
+
+.confirm-backdrop.open {
+  display: grid;
+}
+
+.confirm-dialog {
+  width: min(100%, 430px);
+  padding: 24px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 28px 86px rgba(20, 25, 49, .28);
+}
+
+.confirm-dialog h2 {
+  margin: 12px 0 6px;
+  font-size: 20px;
+  letter-spacing: -.35px;
+}
+
+.confirm-dialog>p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.confirm-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: #bd3545;
+  background: #fff0f2;
+}
+
+.confirm-icon.confirm-icon-danger {
+  color: #bd3545;
+  background: #fff0f2;
+}
+
+.confirm-icon.confirm-icon-accent {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.confirm-icon svg {
+  width: 23px;
+  height: 23px;
+}
+
+.confirm-detail {
+  margin-top: 14px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8f9fc;
+  color: #4f5870;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.confirm-class-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.confirm-class-fields .field {
+  margin: 0;
+}
+
+.confirm-error {
+  margin-top: 10px;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.danger-primary-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: #bd3545;
+  font-weight: 700;
+}
+
+.danger-primary-btn:hover {
+  background: #a92d3c;
+}
+
+.danger-primary-btn:disabled {
+  opacity: .6;
+  cursor: wait;
 }
 
 .close-btn svg {
@@ -1809,7 +1944,10 @@ textarea:focus {
   gap: 9px;
   align-items: end;
 }
-.invite-form-grid #invite-note-wrap { grid-column: 1 / -1; }
+
+.invite-form-grid #invite-note-wrap {
+  grid-column: 1 / -1;
+}
 
 .member-list {
   display: grid;
@@ -1942,6 +2080,7 @@ textarea:focus-visible {
   .task-list {
     max-height: none;
   }
+
   .agenda-group-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1953,6 +2092,13 @@ textarea:focus-visible {
   .invite-form-grid {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.brand-mark svg,
+.landing-feedback svg:not(.landing-feedback-arrow) {
+  width: 24px;
+  height: 24px;
+  shape-rendering: geometricPrecision;
 }
 
 @media (max-width: 640px) {
@@ -2020,6 +2166,7 @@ textarea:focus-visible {
     color: var(--muted);
     line-height: 1;
   }
+
   .topbar {
     height: auto;
     min-height: 62px;
@@ -2136,7 +2283,10 @@ textarea:focus-visible {
   .invite-form-grid {
     grid-template-columns: 1fr;
   }
-  .invite-form-grid #invite-note-wrap { grid-column: auto; }
+
+  .invite-form-grid #invite-note-wrap {
+    grid-column: auto;
+  }
 
   .field.full {
     grid-column: auto;

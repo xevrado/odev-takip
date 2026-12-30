@@ -159,6 +159,9 @@ import {
   let adminFeedbackUnsub = null;
 
   let toastTimer = null;
+  let confirmResolve = null;
+  let confirmBusy = false;
+  let confirmTriggerEl = null;
   const serviceNotices = { appCheck: "", auth: "", route: "", homework: "" };
 
   // DOM yardımcıları
@@ -179,6 +182,18 @@ import {
   const userRoleChip = $("user-role-chip");
 
   const backdrop = $("modal-backdrop");
+  const confirmBackdrop = $("confirm-backdrop");
+  const confirmDialog = $("confirm-dialog");
+  const confirmTitle = $("confirm-title");
+  const confirmMessage = $("confirm-message");
+  const confirmDetail = $("confirm-detail");
+  const confirmIcon = $("confirm-icon");
+  const confirmClassFields = $("confirm-class-fields");
+  const confirmGrade = $("confirm-grade");
+  const confirmSection = $("confirm-section");
+  const confirmError = $("confirm-error");
+  const confirmCancel = $("confirm-cancel");
+  const confirmSubmit = $("confirm-submit");
   const ongoingPanel = $("ongoing-panel");
   const modalDialog = $("modal-dialog");
   const modalTitle = $("modal-title");
@@ -498,16 +513,123 @@ import {
     el.hidden = !message;
   }
 
+  function closeConfirmDialog(result = { confirmed: false }) {
+    if (!confirmBackdrop.classList.contains("open")) return;
+    confirmBackdrop.classList.remove("open");
+    confirmBackdrop.setAttribute("aria-hidden", "true");
+    confirmSubmit.disabled = false;
+    confirmCancel.disabled = false;
+    confirmBusy = false;
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    if (confirmTriggerEl && document.body.contains(confirmTriggerEl)) {
+      confirmTriggerEl.focus();
+    }
+    confirmTriggerEl = null;
+    if (resolve) resolve(result);
+  }
+
+  function openConfirmDialog({
+    title,
+    message,
+    detail = "",
+    confirmLabel = "Onayla",
+    cancelLabel = "Vazgeç",
+    danger = true,
+    classSelection = null,
+    onConfirm = null
+  } = {}) {
+    if (confirmBackdrop.classList.contains("open")) {
+      return Promise.resolve({ confirmed: false });
+    }
+    confirmTriggerEl = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+
+    confirmTitle.textContent = title || "İşlem onayı";
+    confirmMessage.textContent = message || "Bu işlemi onaylıyor musun?";
+    confirmDetail.textContent = detail;
+    confirmDetail.hidden = !detail;
+    confirmSubmit.textContent = confirmLabel;
+    confirmCancel.textContent = cancelLabel;
+    confirmSubmit.className = danger ? "danger-primary-btn" : "primary-btn";
+    confirmIcon.classList.toggle("confirm-icon-danger", danger);
+    confirmIcon.classList.toggle("confirm-icon-accent", !danger);
+    setError(confirmError, "");
+
+    confirmClassFields.hidden = !classSelection;
+    if (classSelection) {
+      confirmGrade.replaceChildren(new Option("Sınıf düzeyi seç", ""));
+      grades.forEach((grade) => confirmGrade.add(new Option(`${grade}. Sınıf`, grade)));
+      confirmSection.replaceChildren(new Option("Şube seç", ""));
+      sections.forEach((section) => confirmSection.add(new Option(`${section} Şubesi`, section)));
+      confirmGrade.value = classSelection.grade || "";
+      confirmSection.value = classSelection.section || "";
+    }
+
+    confirmBackdrop.classList.add("open");
+    confirmBackdrop.setAttribute("aria-hidden", "false");
+    confirmSubmit.disabled = false;
+    confirmCancel.disabled = false;
+    confirmCancel.focus();
+
+    return new Promise((resolve) => {
+      confirmResolve = resolve;
+      confirmSubmit.onclick = async () => {
+        if (confirmBusy) return;
+        setError(confirmError, "");
+
+        let result = { confirmed: true };
+        if (classSelection) {
+          const grade = confirmGrade.value;
+          const section = confirmSection.value;
+          if (!grades.includes(grade) || !sections.includes(section)) {
+            setError(confirmError, "Sınıf düzeyi ve şube seçimini tamamla.");
+            confirmGrade.focus();
+            return;
+          }
+          result = { confirmed: true, grade, section };
+        }
+
+        confirmBusy = true;
+        confirmSubmit.disabled = true;
+        confirmCancel.disabled = true;
+        try {
+          if (!navigator.onLine) {
+            setError(confirmError, "İnternet bağlantısı yok. Bağlantını kontrol edip tekrar dene.");
+            confirmBusy = false;
+            confirmSubmit.disabled = false;
+            confirmCancel.disabled = false;
+            return;
+          }
+          if (onConfirm) await onConfirm(result);
+          closeConfirmDialog(result);
+        } catch (error) {
+          console.error("Onay işlemi başarısız.", error);
+          confirmBusy = false;
+          confirmSubmit.disabled = false;
+          confirmCancel.disabled = false;
+          setError(confirmError, "İşlem tamamlanamadı. Tekrar dene.");
+        }
+      };
+    });
+  }
+
+  function updateClassAddButtons() {
+    const canAddHere = currentScreen === "panel" && canAddHomeworkToClass(selectedGrade, selectedSection);
+    $("open-modal").hidden = !canAddHere;
+    $("agenda-add-btn").hidden = !canAddHere;
+  }
+
   function updateAuthUI() {
     const signedIn = Boolean(currentUser && isEditor());
-    const canAddHere = currentScreen === "panel" && canAddHomeworkToClass(selectedGrade, selectedSection);
     const editorWithoutClass = signedIn && !isAdmin() && !hasValidAssignedClass();
     const enterHomework = $("enter-homework");
     signInBtn.hidden = signedIn;
     signOutBtn.hidden = !signedIn;
     openAdminBtn.hidden = !isAdmin();
     userPill.hidden = !signedIn;
-    $("open-modal").hidden = !canAddHere;
+    updateClassAddButtons();
     const enterHomeworkLabel = document.querySelector("#enter-homework .landing-btn-text > span");
     if (enterHomeworkLabel) {
       enterHomeworkLabel.textContent = signedIn
@@ -534,7 +656,6 @@ import {
       }
     }
 
-    $("agenda-add-btn").hidden = !canAddHere;
     if (currentScreen === "panel") {
       renderPanel();
     }
@@ -674,6 +795,7 @@ import {
     classPanelScreen.setAttribute("data-grade", grade);
     document.title = `${grade}-${section} Sınıfı • Ödev Takip`;
     updateNavButtons();
+    updateClassAddButtons();
 
     $("panel-emblem").textContent = `${grade}-${section}`;
     $("panel-title").textContent = "Ödevler";
@@ -1276,13 +1398,28 @@ import {
     setFeedbackStep("compose");
   }
 
-  function closeModal({ force = false } = {}) {
-    if (!backdrop.classList.contains("open")) return;
+  async function closeModal({ force = false } = {}) {
+    if (!backdrop.classList.contains("open")) return false;
     if (!force) {
-      if (isHomeworkFormDirty() &&
-        !window.confirm("Kaydedilmemiş değişiklikler silinecek. Yine de kapatılsın mı?")) return;
-      if (isFeedbackFormDirty() &&
-        !window.confirm("Yazdığın geri bildirim gönderilmeden silinecek. Yine de kapatılsın mı?")) return;
+      if (isHomeworkFormDirty()) {
+        const result = await openConfirmDialog({
+          title: "Kaydedilmemiş ödevi kapat",
+          message: "Kaydedilmemiş değişiklikler silinecek.",
+          detail: "Bu pencereyi kapatmak ödev formundaki değişiklikleri kaldırır.",
+          confirmLabel: "Değişiklikleri sil ve kapat",
+          danger: true
+        });
+        if (!result.confirmed) return false;
+      }
+      if (isFeedbackFormDirty()) {
+        const result = await openConfirmDialog({
+          title: "Geri bildirimi kapat",
+          message: "Yazdığın geri bildirim gönderilmeden silinecek.",
+          confirmLabel: "Geri bildirimi sil ve kapat",
+          danger: true
+        });
+        if (!result.confirmed) return false;
+      }
     }
     const shouldSignOutPendingLink = Boolean(
       !manualAuthFlow && pendingGoogleLinkEmail && currentUser && !isEditor()
@@ -1338,7 +1475,24 @@ import {
   }
 
   function trapFocus(event) {
-    if (event.key !== "Tab" || !backdrop.classList.contains("open")) return;
+    if (event.key !== "Tab") return;
+    if (confirmBackdrop.classList.contains("open")) {
+      const focusables = Array.from(
+        confirmDialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')
+      ).filter((el) => el.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    if (!backdrop.classList.contains("open")) return;
     const focusables = Array.from(
       modalDialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')
     ).filter((el) => el.offsetParent !== null);
@@ -1507,7 +1661,14 @@ import {
       showToast("Yalnızca kendi eklediğin ödevleri silebilirsin.");
       return;
     }
-    if (!window.confirm(`"${item.subject}" ödevi (${item.grade}-${item.section}) silinsin mi?`)) return;
+    const confirmation = await openConfirmDialog({
+      title: "Ödevi sil",
+      message: "Bu ödev silinecek ve geri alınamayacak.",
+      detail: `${item.subject} • ${item.grade}-${item.section}`,
+      confirmLabel: "Ödevi sil",
+      danger: true
+    });
+    if (!confirmation.confirmed) return;
 
     if (buttonEl) buttonEl.disabled = true;
     try {
@@ -2055,11 +2216,11 @@ import {
               <option value="admin"${role === "admin" ? " selected" : ""}>Yönetici</option>
             </select>
             ${role === "editor" ? `
-              <select data-member-grade="${escapeHtml(member.id)}" aria-label="${escapeHtml(label)} sınıf düzeyi">
+              <select data-member-grade="${escapeHtml(member.id)}" data-current-value="${escapeHtml(member.grade || "")}" aria-label="${escapeHtml(label)} sınıf düzeyi">
                 <option value="">Sınıf</option>
                 ${grades.map((grade) => `<option value="${grade}"${member.grade === grade ? " selected" : ""}>${grade}. sınıf</option>`).join("")}
               </select>
-              <select data-member-section="${escapeHtml(member.id)}" aria-label="${escapeHtml(label)} şube">
+              <select data-member-section="${escapeHtml(member.id)}" data-current-value="${escapeHtml(member.section || "")}" aria-label="${escapeHtml(label)} şube">
                 <option value="">Şube</option>
                 ${sections.map((section) => `<option value="${section}"${member.section === section ? " selected" : ""}>${section} Şubesi</option>`).join("")}
               </select>
@@ -2081,41 +2242,37 @@ import {
       adminEditorsList.querySelectorAll("[data-change-editor-role]").forEach((sel) => {
         sel.addEventListener("change", async () => {
           const uid = sel.dataset.changeEditorRole;
+          const member = adminEditors.find((item) => item.id === uid);
+          const label = member ? (member.email || member.displayName || uid) : uid;
+          const previousRole = member && member.role === "admin" ? "admin" : "editor";
           const nextRole = sel.value === "admin" ? "admin" : "editor";
-          let payload = { role: nextRole };
-          if (nextRole === "admin") {
-            if (!window.confirm("Bu kişiye tam yönetici yetkisi verilsin mi?")) {
-              renderAdminLists();
-              return;
+          const confirmation = await openConfirmDialog({
+            title: "Editör yetkisini değiştir",
+            message: nextRole === "admin"
+              ? "Bu kişiye tam yönetici yetkisi verilecek."
+              : "Bu kişi editör rolüne alınacak ve bir sınıf atanacak.",
+            detail: `${label} • ${nextRole === "admin" ? "Yönetici" : "Editör"}`,
+            confirmLabel: nextRole === "admin" ? "Yönetici yap" : "Editör yap",
+            danger: nextRole === "admin",
+            classSelection: nextRole === "editor"
+              ? { grade: member && member.grade, section: member && member.section }
+              : null,
+            onConfirm: async ({ grade, section }) => {
+              const payload = { role: nextRole };
+              if (nextRole === "admin") {
+                payload.grade = deleteField();
+                payload.section = deleteField();
+              } else {
+                payload.grade = grade;
+                payload.section = section;
+              }
+              await updateDoc(doc(db, "editors", uid), payload);
+              setError(adminError, "");
+              showToast("Yetki güncellendi.");
             }
-            payload.grade = deleteField();
-            payload.section = deleteField();
-          } else {
-            const raw = window.prompt("Bu editörün atanacağı sınıf ve şubeyi yaz (örn. 9-A):", "9-A");
-            if (!raw) {
-              renderAdminLists();
-              return;
-            }
-            const parsed = parseClassCode(raw);
-            if (!parsed) {
-              setError(adminError, "Geçerli bir sınıf ve şube gir (örn. 9-A).");
-              renderAdminLists();
-              return;
-            }
-            payload.grade = parsed.grade;
-            payload.section = parsed.section;
-          }
-          sel.disabled = true;
-          try {
-            await updateDoc(doc(db, "editors", uid), payload);
-            setError(adminError, "");
-            showToast("Yetki güncellendi.");
-          } catch (error) {
-            console.error("Rol güncellenemedi.", error);
-            setError(adminError, "Yetki güncellenemedi.");
-            renderAdminLists();
-          } finally {
-            sel.disabled = false;
+          });
+          if (!confirmation.confirmed) {
+            sel.value = previousRole;
           }
         });
       });
@@ -2125,20 +2282,33 @@ import {
           select.addEventListener("change", async () => {
             const row = select.closest(".member-row");
             const uid = select.getAttribute(attribute);
+            const member = adminEditors.find((item) => item.id === uid);
+            const label = member ? (member.email || member.displayName || uid) : uid;
             const grade = row.querySelector("[data-member-grade]").value;
             const section = row.querySelector("[data-member-section]").value;
             if (!grades.includes(grade) || !sections.includes(section)) {
               setError(adminError, "Sınıf atamasını tamamlamak için hem sınıf düzeyini hem şubeyi seç.");
               return;
             }
-            try {
-              await updateDoc(doc(db, "editors", uid), { grade, section });
-              setError(adminError, "");
-              showToast("Sınıf ataması güncellendi.");
-            } catch (error) {
-              console.error("Sınıf ataması güncellenemedi.", error);
-              setError(adminError, "Sınıf ataması güncellenemedi.");
-              renderAdminLists();
+            const confirmation = await openConfirmDialog({
+              title: "Editör sınıfını değiştir",
+              message: "Editörün yeni sınıf ataması onaylanacak.",
+              detail: `${label} • ${grade}-${section}`,
+              confirmLabel: "Sınıf atamasını kaydet",
+              danger: false,
+              onConfirm: async () => {
+                await updateDoc(doc(db, "editors", uid), { grade, section });
+                row.querySelector("[data-member-grade]").dataset.currentValue = grade;
+                row.querySelector("[data-member-section]").dataset.currentValue = section;
+                setError(adminError, "");
+                showToast("Sınıf ataması güncellendi.");
+              }
+            });
+            if (!confirmation.confirmed) {
+              const gradeSelect = row.querySelector("[data-member-grade]");
+              const sectionSelect = row.querySelector("[data-member-section]");
+              gradeSelect.value = gradeSelect.dataset.currentValue || "";
+              sectionSelect.value = sectionSelect.dataset.currentValue || "";
             }
           });
         });
@@ -2149,17 +2319,19 @@ import {
           const uid = btn.dataset.removeEditor;
           const target = adminEditors.find((m) => m.id === uid);
           const name = target ? (target.email || target.displayName || uid) : uid;
-          if (!window.confirm(`${name} editör listesinden kaldırılsın mı?`)) return;
-          btn.disabled = true;
-          try {
-            await deleteDoc(doc(db, "editors", uid));
-            setError(adminError, "");
-            showToast("Editör kaldırıldı.");
-          } catch (error) {
-            console.error("Editör kaldırılamadı.", error);
-            setError(adminError, "Editör kaldırılamadı.");
-            btn.disabled = false;
-          }
+          const confirmation = await openConfirmDialog({
+            title: "Editörü kaldır",
+            message: "Bu kişi aktif editör listesinden kaldırılacak.",
+            detail: name,
+            confirmLabel: "Editörü kaldır",
+            danger: true,
+            onConfirm: async () => {
+              await deleteDoc(doc(db, "editors", uid));
+              setError(adminError, "");
+              showToast("Editör kaldırıldı.");
+            }
+          });
+          if (!confirmation.confirmed) return;
         });
       });
     }
@@ -2190,11 +2362,11 @@ import {
                 <option value="admin"${role === "admin" ? " selected" : ""}>Yönetici</option>
               </select>
               ${role === "editor" ? `
-                <select data-invite-grade="${escapeHtml(invite.id)}" aria-label="${escapeHtml(invite.email || invite.id)} sınıf düzeyi">
+                <select data-invite-grade="${escapeHtml(invite.id)}" data-current-value="${escapeHtml(invite.grade || "")}" aria-label="${escapeHtml(invite.email || invite.id)} sınıf düzeyi">
                   <option value="">Sınıf</option>
                   ${grades.map((grade) => `<option value="${grade}"${invite.grade === grade ? " selected" : ""}>${grade}. sınıf</option>`).join("")}
                 </select>
-                <select data-invite-section="${escapeHtml(invite.id)}" aria-label="${escapeHtml(invite.email || invite.id)} şube">
+                <select data-invite-section="${escapeHtml(invite.id)}" data-current-value="${escapeHtml(invite.section || "")}" aria-label="${escapeHtml(invite.email || invite.id)} şube">
                   <option value="">Şube</option>
                   ${sections.map((section) => `<option value="${section}"${invite.section === section ? " selected" : ""}>${section} Şubesi</option>`).join("")}
                 </select>
@@ -2210,41 +2382,36 @@ import {
           const id = sel.dataset.changeInviteRole;
           const existing = adminInvites.find((inv) => inv.id === id);
           if (!existing || !currentUser) return;
+          const label = existing.email || existing.id;
+          const previousRole = existing.role === "admin" ? "admin" : "editor";
           const nextRole = sel.value === "admin" ? "admin" : "editor";
-          let payload = { role: nextRole };
-          if (nextRole === "admin") {
-            if (!window.confirm("Bu davete tam yönetici yetkisi verilsin mi?")) {
-              renderAdminLists();
-              return;
+          const confirmation = await openConfirmDialog({
+            title: "Davet yetkisini değiştir",
+            message: nextRole === "admin"
+              ? "Bu davete tam yönetici yetkisi verilecek."
+              : "Bu davet editör rolüne alınacak ve bir sınıf atanacak.",
+            detail: `${label} • ${nextRole === "admin" ? "Yönetici" : "Editör"}`,
+            confirmLabel: nextRole === "admin" ? "Yönetici yap" : "Editör yap",
+            danger: nextRole === "admin",
+            classSelection: nextRole === "editor"
+              ? { grade: existing.grade, section: existing.section }
+              : null,
+            onConfirm: async ({ grade, section }) => {
+              const payload = { role: nextRole };
+              if (nextRole === "admin") {
+                payload.grade = deleteField();
+                payload.section = deleteField();
+              } else {
+                payload.grade = grade;
+                payload.section = section;
+              }
+              await updateDoc(doc(db, "editorInvites", id), payload);
+              setError(adminError, "");
+              showToast("Davet yetkisi güncellendi.");
             }
-            payload.grade = deleteField();
-            payload.section = deleteField();
-          } else {
-            const raw = window.prompt("Bu davetin atanacağı sınıf ve şubeyi yaz (örn. 9-A):", "9-A");
-            if (!raw) {
-              renderAdminLists();
-              return;
-            }
-            const parsed = parseClassCode(raw);
-            if (!parsed) {
-              setError(adminError, "Geçerli bir sınıf ve şube gir (örn. 9-A).");
-              renderAdminLists();
-              return;
-            }
-            payload.grade = parsed.grade;
-            payload.section = parsed.section;
-          }
-          sel.disabled = true;
-          try {
-            await updateDoc(doc(db, "editorInvites", id), payload);
-            setError(adminError, "");
-            showToast("Davet yetkisi güncellendi.");
-          } catch (error) {
-            console.error("Davet güncellenemedi.", error);
-            setError(adminError, "Davet güncellenemedi.");
-            renderAdminLists();
-          } finally {
-            sel.disabled = false;
+          });
+          if (!confirmation.confirmed) {
+            sel.value = previousRole;
           }
         });
       });
@@ -2254,20 +2421,33 @@ import {
           select.addEventListener("change", async () => {
             const row = select.closest(".member-row");
             const id = select.getAttribute(attribute);
+            const invite = adminInvites.find((item) => item.id === id);
+            const label = invite ? (invite.email || invite.id) : id;
             const grade = row.querySelector("[data-invite-grade]").value;
             const section = row.querySelector("[data-invite-section]").value;
             if (!grades.includes(grade) || !sections.includes(section)) {
               setError(adminError, "Sınıf atamasını tamamlamak için hem sınıf düzeyini hem şubeyi seç.");
               return;
             }
-            try {
-              await updateDoc(doc(db, "editorInvites", id), { grade, section });
-              setError(adminError, "");
-              showToast("Davet sınıf ataması güncellendi.");
-            } catch (error) {
-              console.error("Davet sınıf ataması güncellenemedi.", error);
-              setError(adminError, "Davet sınıf ataması güncellenemedi.");
-              renderAdminLists();
+            const confirmation = await openConfirmDialog({
+              title: "Davet sınıfını değiştir",
+              message: "Bekleyen davetin yeni sınıf ataması onaylanacak.",
+              detail: `${label} • ${grade}-${section}`,
+              confirmLabel: "Sınıf atamasını kaydet",
+              danger: false,
+              onConfirm: async () => {
+                await updateDoc(doc(db, "editorInvites", id), { grade, section });
+                row.querySelector("[data-invite-grade]").dataset.currentValue = grade;
+                row.querySelector("[data-invite-section]").dataset.currentValue = section;
+                setError(adminError, "");
+                showToast("Davet sınıf ataması güncellendi.");
+              }
+            });
+            if (!confirmation.confirmed) {
+              const gradeSelect = row.querySelector("[data-invite-grade]");
+              const sectionSelect = row.querySelector("[data-invite-section]");
+              gradeSelect.value = gradeSelect.dataset.currentValue || "";
+              sectionSelect.value = sectionSelect.dataset.currentValue || "";
             }
           });
         });
@@ -2276,17 +2456,20 @@ import {
       adminInvitesList.querySelectorAll("[data-remove-invite]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const id = btn.dataset.removeInvite;
-          if (!window.confirm(`${id} daveti iptal edilsin mi?`)) return;
-          btn.disabled = true;
-          try {
-            await deleteDoc(doc(db, "editorInvites", id));
-            setError(adminError, "");
-            showToast("Davet iptal edildi.");
-          } catch (error) {
-            console.error("Davet silinemedi.", error);
-            setError(adminError, "Davet iptal edilemedi.");
-            btn.disabled = false;
-          }
+          const invite = adminInvites.find((item) => item.id === id);
+          const label = invite ? (invite.email || invite.id) : id;
+          await openConfirmDialog({
+            title: "Bekleyen daveti iptal et",
+            message: "Bu davet silinecek ve artık kullanılamayacak.",
+            detail: label,
+            confirmLabel: "Daveti iptal et",
+            danger: true,
+            onConfirm: async () => {
+              await deleteDoc(doc(db, "editorInvites", id));
+              setError(adminError, "");
+              showToast("Davet iptal edildi.");
+            }
+          });
         });
       });
     }
@@ -2364,7 +2547,13 @@ import {
         await navigator.clipboard.writeText(url);
         showToast(`${selectedGrade}-${selectedSection} bağlantısı kopyalandı.`);
       } catch {
-        window.prompt("Bağlantıyı kopyala:", url);
+        openConfirmDialog({
+          title: "Bağlantıyı kopyala",
+          message: "Bağlantı otomatik kopyalanamadı.",
+          detail: url,
+          confirmLabel: "Kapat",
+          danger: false
+        });
       }
     });
 
@@ -2423,10 +2612,23 @@ import {
       }
     });
     $("close-admin-btn").addEventListener("click", () => closeModal());
+    confirmCancel.addEventListener("click", () => {
+      if (!confirmBusy) closeConfirmDialog({ confirmed: false });
+    });
+    confirmBackdrop.addEventListener("click", (event) => {
+      if (event.target === confirmBackdrop && !confirmBusy) {
+        closeConfirmDialog({ confirmed: false });
+      }
+    });
     backdrop.addEventListener("click", (event) => {
       if (event.target === backdrop) closeModal();
     });
     document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && confirmBackdrop.classList.contains("open")) {
+        if (!confirmBusy) closeConfirmDialog({ confirmed: false });
+        event.preventDefault();
+        return;
+      }
       if (event.key === "Escape" && backdrop.classList.contains("open")) closeModal();
       trapFocus(event);
     });

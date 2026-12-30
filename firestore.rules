@@ -236,7 +236,8 @@ service cloud.firestore {
         && data.end >= data.start
         && data.createdBy is string
         && data.createdAt is timestamp
-        && (!('expireAt' in data) || data.expireAt is timestamp);
+        && 'expireAt' in data
+        && data.expireAt is timestamp;
     }
 
     function hasMatchingInvite() {
